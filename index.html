@@ -549,6 +549,7 @@ function startReader() {
     theme: localStorage.getItem('fd-theme') || 'light',
     fs: Number(localStorage.getItem('fd-fs')) || 19,
     q: '',
+    seen: (() => { try { return JSON.parse(localStorage.getItem('fd-seen') || '{}') || {}; } catch (e) { return {}; } })(),
   };
 
   /* 只填一个邮箱也能用：自动补 mailto:，否则页脚不会出现入口 */
@@ -600,6 +601,15 @@ function startReader() {
 
   function isUpdated(ch) { return !!(ch.createdAt && ch.date && ch.date > ch.createdAt); }
 
+  /* 已读状态存在读者自己的浏览器里：点开过某章的某个日期版本，就记一笔 */
+  function seenKey(w, ch) { return w.id + ':' + ch.id; }
+  function isSeen(w, ch) { return S.seen[seenKey(w, ch)] === String(ch.date || ''); }
+  function unreadUpdate(w, ch) { return isUpdated(ch) && !isSeen(w, ch); }
+  function markSeen(w, ch) {
+    S.seen[seenKey(w, ch)] = String(ch.date || '');
+    try { localStorage.setItem('fd-seen', JSON.stringify(S.seen)); } catch (e) { /* 隐私模式等忽略 */ }
+  }
+
   function recentEntries(limit) {
     const list = [];
     content.works.forEach((w) => w.chapters.forEach((ch) => list.push({ w, ch })));
@@ -616,7 +626,7 @@ function startReader() {
         const note = ch.updateNote ? ' · <span class="ri-note">' + esc(ch.updateNote) + '</span>' : '';
         return '<a class="recent-item" href="#/w/' + w.id + '/' + ch.id + '">' +
           '<div><span class="ri-work">' + esc(w.title) + '</span><span class="ri-ch">' + esc(ch.title) + '</span>' +
-            (isUpdated(ch) ? '<span class="upd-badge">更新</span>' : '') + '</div>' +
+            (unreadUpdate(w, ch) ? '<span class="upd-badge">更新</span>' : '') + '</div>' +
           '<div class="ri-meta">' + esc(ch.date || '') + note + '</div>' +
         '</a>';
       }).join('') +
@@ -630,7 +640,7 @@ function startReader() {
       const words = w.chapters.reduce((a, ch) => a + countWords(ch.body), 0);
       const tags = w.tags.length ? '<div class="tags">' + w.tags.map((t) => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '';
       const latest = w.chapters.reduce((m, ch) => (String(ch.date || '') > m ? String(ch.date || '') : m), String(w.updated || ''));
-      const anyUpd = w.chapters.some(isUpdated);
+      const anyUpd = w.chapters.some((ch) => unreadUpdate(w, ch));
       return '<article class="w-card">' +
         '<h2 class="w-title"><a href="#/w/' + w.id + '">' + esc(w.title) + (w.pinned ? '<span class="pin">置顶</span>' : '') +
           (anyUpd ? '<span class="upd-badge">有更新</span>' : '') + '</a></h2>' +
@@ -671,7 +681,7 @@ function startReader() {
       const words = countWords(ch.body);
       return '<li>' +
         '<div class="ch-row"><span><a href="#/w/' + w.id + '/' + ch.id + '">' + esc(ch.title) + '</a>' +
-          (isUpdated(ch) ? '<span class="upd-badge">更新</span>' : '') + '</span>' +
+          (unreadUpdate(w, ch) ? '<span class="upd-badge">更新</span>' : '') + '</span>' +
           '<span class="meta">' + esc(ch.date || '') + ' · ' + words + ' 字</span>' +
         '</div>' +
         (ch.updateNote ? '<div class="ch-note">' + esc(ch.updateNote) + '</div>' : '') +
@@ -691,6 +701,7 @@ function startReader() {
     if (idx < 0) { location.hash = '#/w/' + w.id; return; }
     const ch = w.chapters[idx];
     const words = countWords(ch.body);
+    markSeen(w, ch);
 
     document.title = ch.title + ' · ' + w.title;
     const prev = w.chapters[idx - 1];
