@@ -1,0 +1,1483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>视角板</title>
+<style id="app-style">
+  :root{
+    --bg:#0e1218; --panel:#151b24; --line:#26303f; --text:#e6ecf4; --muted:#8b98ab;
+    --accent:#4da3ff; --danger:#ff6b6b; --gold:#f0c05a;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; margin:0; }
+  body{ background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; display:flex; flex-direction:column; overflow:hidden; }
+
+  /* 顶栏 */
+  .bar{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); z-index:5; }
+  .brand{ font-weight:700; font-size:15px; margin-right:4px; }
+  .btn{ appearance:none; border:1px solid #2f3b4d; background:#1a2230; color:var(--text); border-radius:8px; padding:6px 10px; font:inherit; font-size:12.5px; cursor:pointer; white-space:nowrap; }
+  .btn:hover{ background:#222c3d; border-color:#41526b; }
+  .btn.primary{ background:linear-gradient(180deg,#e8b451,#d99a2b); border-color:#b98421; color:#231a06; font-weight:700; }
+  .btn.danger{ color:#ffb3b3; border-color:#5a2f36; }
+  .btn.small{ padding:3px 8px; font-size:12px; border-radius:7px; }
+  .sep{ width:1px; height:20px; background:var(--line); margin:0 4px; }
+
+  /* 画布 */
+  #stage{ position:relative; flex:1; overflow:hidden; touch-action:none; cursor:grab; background:#0b0f15; -webkit-user-select:none; user-select:none; }
+  #stage.grabbing{ cursor:grabbing; }
+  #world{ position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform; }
+  #axes{ position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
+  #axes text{ pointer-events:auto; cursor:pointer; user-select:none; }
+  #axes text:hover{ fill:var(--accent); }
+  #cells{ position:absolute; left:0; top:0; }
+  #linklayer{ position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
+  #labels{ position:absolute; left:0; top:0; }
+
+  /* 事件标签（左侧） */
+  .elabel{ position:absolute; left:8px; text-align:right; font-size:13.5px; line-height:1.45; color:#c7d5e6; cursor:pointer; word-break:break-word; user-select:none; }
+  .elabel:hover{ color:var(--accent); }
+
+  /* 单元格与模块 */
+  .cell{ position:absolute; padding:14px 14px; }
+  .mod{ width:100%; background:rgba(15,21,32,.92); border:1px solid var(--line); border-radius:9px; padding:8px 10px; margin-bottom:8px; font-size:14px; line-height:1.55; color:var(--text); white-space:pre-wrap; word-break:break-word; cursor:pointer; }
+  .mod:hover{ border-color:var(--accent); }
+  .cell-add{ display:block; width:100%; border:1px dashed #2b384b; border-radius:8px; background:transparent; color:var(--muted); font:inherit; font-size:12px; padding:5px 8px; cursor:pointer; }
+  .cell-add:hover{ border-color:var(--accent); color:var(--accent); }
+  .growrow{ display:flex; gap:8px; align-items:flex-start; }
+  .modgroup{ flex:1 1 0; min-width:0; margin-bottom:0; }
+  .consensus-wrap{ margin-bottom:10px; }
+  .chead{ font-size:12px; font-weight:600; color:#9fb1c7; padding:2px 2px 5px; }
+  .mod.consensus{ margin-bottom:0; }
+  .consensus-add{ margin-bottom:10px; }
+  .unstated-wrap{ margin-bottom:10px; }
+  .mod.unstated{ margin-bottom:8px; }
+  .unstated-add{ margin-bottom:10px; }
+  .unstated-wrap .unstated-add{ margin-bottom:0; }
+  .ghead{ display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:#9fb1c7; padding:2px 2px 5px; cursor:pointer; user-select:none; }
+  .ghead:hover{ color:var(--accent); }
+  .ghead .gname{ font-weight:600; }
+  .ghead .gnum{ color:var(--muted); font-size:11px; white-space:nowrap; }
+  .mod.con{ background:#24161a; border-color:#5a2f36; }
+  .mod.con:hover{ border-color:#c05a68; }
+  .stance-pick{ display:flex; gap:16px; align-items:center; margin-bottom:4px; }
+  .stance-pick label{ display:flex; align-items:center; gap:6px; font-size:13px; color:#c7d3e4; cursor:pointer; }
+  .stance-pick input{ accent-color:var(--accent); width:15px; height:15px; }
+  .stance-pick input[value="con"]{ accent-color:#c05a68; }
+
+  .hint{ position:absolute; left:12px; bottom:10px; font-size:12px; color:#6e7d93; background:rgba(14,18,24,.7); padding:4px 8px; border-radius:6px; pointer-events:none; }
+
+  /* toast */
+  .toast{ position:fixed; left:50%; bottom:24px; transform:translate(-50%,10px); background:#232c3a; border:1px solid #3a465c; color:var(--text); padding:8px 14px; border-radius:10px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .18s ease, transform .18s ease; z-index:99; }
+  .toast.show{ opacity:1; transform:translate(-50%,0); }
+
+  /* modal */
+  .modal{ position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; z-index:60; padding:16px; }
+  .modal[hidden]{ display:none; }
+  .mcard{ width:min(460px,100%); background:var(--panel); border:1px solid #2f3b4d; border-radius:14px; box-shadow:0 30px 80px -20px rgba(0,0,0,.9); overflow:hidden; }
+  .mhead{ display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--line); font-weight:700; font-size:14px; gap:8px; }
+  .mhead .icon{ appearance:none; border:0; background:transparent; color:var(--muted); font-size:20px; line-height:1; cursor:pointer; padding:2px 6px; }
+  .mbody{ padding:14px; max-height:64vh; overflow:auto; }
+  .mbody .lb{ display:block; font-size:12px; color:var(--muted); margin:10px 0 5px; }
+  .mbody .lb:first-child{ margin-top:0; }
+  .in{ width:100%; background:#0f1520; border:1px solid #2a3546; border-radius:9px; color:var(--text); padding:8px 10px; font:inherit; font-size:13.5px; }
+  .in:focus{ outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(77,163,255,.15); }
+  textarea.in{ resize:vertical; min-height:96px; line-height:1.6; }
+  .mfoot{ display:flex; gap:8px; align-items:center; padding:12px 14px; border-top:1px solid var(--line); }
+  .grow{ flex:1; }
+  .tip{ font-size:12px; color:var(--muted); line-height:1.7; margin:0 0 8px; }
+  .row2{ display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+  .row2 .in{ flex:1; min-width:0; }
+  .linkrow{ display:flex; justify-content:space-between; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; margin-bottom:4px; font-size:12.5px; }
+  .linkrow .lk{ color:var(--gold); font-weight:600; }
+  .evlist{ display:flex; flex-direction:column; gap:4px; margin-top:8px; }
+  .evrow{ text-align:left; appearance:none; border:1px solid var(--line); background:#0f1520; color:var(--text); border-radius:8px; padding:7px 9px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .evrow:hover{ border-color:var(--accent); }
+  .evrow .em{ color:var(--muted); font-size:11.5px; display:block; margin-top:2px; }
+  @media (max-width:720px){ .brand{ font-size:14px; } .btn{ padding:5px 8px; font-size:12px; } .hint{ display:none; } }
+</style>
+</head>
+<body>
+
+
+<header class="bar" id="bar">
+  <div class="brand">视角板</div>
+  <button type="button" class="btn" data-act="add-event">＋ 事件</button>
+  <button type="button" class="btn" data-act="insert-event">插入事件</button>
+  <button type="button" class="btn" data-act="add-view">＋ 视角</button>
+  <button type="button" class="btn" data-act="insert-view">插入视角</button>
+  <span class="sep"></span>
+  <button type="button" class="btn" data-act="zoom-in">＋</button>
+  <button type="button" class="btn" data-act="zoom-out">－</button>
+  <button type="button" class="btn" data-act="fit">适应窗口</button>
+  <button type="button" class="btn" data-act="modules">模块列表</button>
+  <span class="sep"></span>
+  <button type="button" class="btn" data-act="export-json">导出数据</button>
+  <button type="button" class="btn" data-act="import-json">导入数据</button>
+  <button type="button" class="btn primary" data-act="export-html">导出网页</button>
+  <button type="button" class="btn danger" data-act="clear">清空</button>
+  <input type="file" id="fileIn" accept=".json,application/json" hidden="">
+</header>
+
+<div id="stage">
+  <div id="world">
+    <svg id="axes" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="cells"></div>
+    <svg id="linklayer" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="labels"></div>
+  </div>
+  <div class="hint">滚轮 / 双指缩放 · 左键或中键（滚轮键）拖动平移 · 点事件名或视角名改名 · 点空白或各「＋」按钮加内容 · 点模块编辑、正反方与关联</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="modal" hidden="">
+  <div class="mcard">
+    <div class="mhead"><span id="mTitle">编辑</span><button type="button" class="icon" id="mClose" aria-label="关闭">×</button></div>
+    <div class="mbody" id="mBody"></div>
+    <div class="mfoot">
+      <button type="button" class="btn danger" id="mDel" hidden="">删除</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="mCancel">取消</button>
+      <button type="button" class="btn primary" id="mOk">保存</button>
+    </div>
+  </div>
+</div>
+
+
+<script>window.__VB_DATA__={"events":[{"id":"e1","name":"能源：戴森帆"},{"id":"e2","name":"综合：未来地球2.0"},{"id":"e3","name":"科学：探日工程"}],"views":[{"id":"vwy0w5l","name":"世界视角"},{"id":"v1","name":"中南海"},{"id":"v2","name":"白宫"},{"id":"v3","name":"克里姆林宫"},{"id":"v2m5o4p","name":"唐宁街"},{"id":"vgsscrd","name":"布鲁塞尔"}],"groups":[{"id":"gkahadg","eventId":"e1","viewId":"vwy0w5l","name":"新地心主义"},{"id":"gjedj1m","eventId":"e1","viewId":"vwy0w5l","name":"人类客体论"}],"modules":[{"id":"mfkoz33","eventId":"e1","viewId":"vwy0w5l","kind":"consensus","groupId":"","text":"最疯狂、最极致的恒星能源采集方案\n象征性的由各国自行决定投资","stance":"con"},{"id":"m41sird","eventId":"e2","viewId":"v2","kind":"consensus","groupId":"","text":"“超新能源”抢跑\n抛出国际话语权新标准：科技","stance":"pro"},{"id":"mngxd1j","eventId":"e2","viewId":"vwy0w5l","kind":"consensus","groupId":"","text":"延续2014年发起的“未来地球计划”\n现任主席：秦大河【中】","stance":"pro"},{"id":"mwdqekl","eventId":"e2","viewId":"v2","kind":"unstated","groupId":"","text":"目的：经济讹诈","stance":"con"}],"links":[]};</script>
+<script id="app-script">
+/* =========================================================
+   数据与工具
+   ========================================================= */
+const KEY = 'viewboard/v1';
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = (p) => p + Math.random().toString(36).slice(2, 8);
+
+function normalize(d) {
+  d = d && typeof d === 'object' ? d : {};
+  const events = (Array.isArray(d.events) ? d.events : []).map((e) => {
+    if (typeof e === 'string') return { id: uid('e'), name: String(e) };
+    return { id: String((e && e.id) || uid('e')), name: String((e && e.name) || '事件') };
+  });
+  const views = (Array.isArray(d.views) ? d.views : []).map((v) => {
+    if (typeof v === 'string') return { id: uid('v'), name: String(v) };
+    return { id: String((v && v.id) || uid('v')), name: String((v && v.name) || '视角') };
+  });
+  const evIds = new Set(events.map((e) => e.id));
+  const vwIds = new Set(views.map((v) => v.id));
+  const groups = [];
+  const gidSet = new Set();
+  const cellGroupCount = new Map();
+  if (Array.isArray(d.groups)) {
+    d.groups.forEach((g) => {
+      if (!g) return;
+      const eventId = String(g.eventId || ''), viewId = String(g.viewId || '');
+      if (!evIds.has(eventId) || !vwIds.has(viewId)) return;
+      const ck = eventId + '|' + viewId;
+      const cnt = cellGroupCount.get(ck) || 0;
+      if (cnt >= 3) return;
+      let id = String(g.id || uid('g'));
+      if (gidSet.has(id)) id = uid('g');
+      gidSet.add(id);
+      groups.push({ id, eventId, viewId, name: String(g.name || ('组 ' + (cnt + 1))) });
+      cellGroupCount.set(ck, cnt + 1);
+    });
+  }
+  const makeGroupForCell = (eventId, viewId) => {
+    const cellGroups = groups.filter((g) => g.eventId === eventId && g.viewId === viewId);
+    const g = { id: uid('g'), eventId, viewId, name: '组 ' + (cellGroups.length + 1) };
+    groups.push(g);
+    return g;
+  };
+
+  const modules = [];
+  const consensusSeen = new Set();
+  if (Array.isArray(d.modules)) {
+    d.modules.forEach((m) => {
+      if (!m) return;
+      const eventId = String(m.eventId || ''), viewId = String(m.viewId || '');
+      if (!evIds.has(eventId) || !vwIds.has(viewId)) return;
+      const text = String(m.text || '');
+      if (!text.trim()) return;
+      const stance = m.stance === 'con' ? 'con' : 'pro';
+      const kind = m.kind === 'consensus' ? 'consensus' : (m.kind === 'unstated' ? 'unstated' : 'group');
+      if (kind !== 'group') {
+        if (kind === 'consensus') {
+          const ck = eventId + '|' + viewId;
+          if (consensusSeen.has(ck)) return;
+          consensusSeen.add(ck);
+        }
+        modules.push({ id: String(m.id || uid('m')), eventId, viewId, kind, groupId: '', text, stance });
+        return;
+      }
+      const groupId = String(m.groupId || '');
+      let g = groups.find((x) => x.id === groupId && x.eventId === eventId && x.viewId === viewId);
+      if (!g) {
+        const cellGroups = groups.filter((x) => x.eventId === eventId && x.viewId === viewId);
+        g = cellGroups.length ? cellGroups[0] : makeGroupForCell(eventId, viewId);
+      }
+      modules.push({
+        id: String(m.id || uid('m')),
+        eventId, viewId,
+        kind: 'group',
+        groupId: g.id,
+        text,
+        stance,
+      });
+    });
+  }
+  const modIds = new Set(modules.map((m) => m.id));
+  const links = [];
+  const seen = new Set();
+  if (Array.isArray(d.links)) {
+    d.links.forEach((l) => {
+      if (!l) return;
+      const from = String(l.from || ''), to = String(l.to || '');
+      if (!modIds.has(from) || !modIds.has(to) || from === to) return;
+      const key = from + '>' + to;
+      if (seen.has(key)) return;
+      seen.add(key);
+      links.push({ from, to, label: String(l.label || '') });
+    });
+  }
+  return { events, views, groups, modules, links };
+}
+
+function demoData() {
+  return {
+    events: [
+      { id: 'e1', name: '事件一' },
+      { id: 'e2', name: '事件二' },
+      { id: 'e3', name: '事件三' },
+    ],
+    views: [
+      { id: 'v1', name: '视角 A' },
+      { id: 'v2', name: '视角 B' },
+      { id: 'v3', name: '视角 C' },
+    ],
+    groups: [
+      { id: 'g1', eventId: 'e1', viewId: 'v1', name: '白宫官方' },
+      { id: 'g2', eventId: 'e1', viewId: 'v1', name: '在野党' },
+      { id: 'g3', eventId: 'e1', viewId: 'v3', name: '观察者' },
+      { id: 'g4', eventId: 'e2', viewId: 'v2', name: '军方' },
+      { id: 'g5', eventId: 'e2', viewId: 'v1', name: '白宫官方' },
+      { id: 'g6', eventId: 'e3', viewId: 'v3', name: '白宫官方' },
+      { id: 'g7', eventId: 'e3', viewId: 'v3', name: '在野党' },
+      { id: 'g8', eventId: 'e3', viewId: 'v3', name: '军方' },
+      { id: 'g9', eventId: 'e3', viewId: 'v2', name: '媒体' },
+    ],
+    modules: [
+      { id: 'm1', eventId: 'e1', viewId: 'v1', groupId: 'g1', stance: 'pro', text: '同一件事，从 A 的角度看到的是这样：这一段话故意写长一点，让它自动换行，把这一格的模块堆叠撑高——这一行的事件间距就会跟着变大。' },
+      { id: 'm2', eventId: 'e1', viewId: 'v1', groupId: 'g2', stance: 'con', text: '在野党认为：同一件事还有另一种说法。' },
+      { id: 'm3', eventId: 'e1', viewId: 'v3', groupId: 'g3', stance: 'pro', text: 'C 视角的一句话。' },
+      { id: 'm4', eventId: 'e2', viewId: 'v2', groupId: 'g4', stance: 'pro', text: '事件二 · B 视角的内容。' },
+      { id: 'm5', eventId: 'e2', viewId: 'v1', groupId: 'g5', stance: 'pro', text: '事件二 · A 视角的内容。' },
+      { id: 'm6', eventId: 'e3', viewId: 'v3', groupId: 'g6', stance: 'pro', text: '事件三 · C 视角的一段话，比事件二长一些，所以事件三这一行会更高。' },
+      { id: 'm7', eventId: 'e3', viewId: 'v3', groupId: 'g7', stance: 'con', text: '在野党：这种说法站不住脚。' },
+      { id: 'm8', eventId: 'e3', viewId: 'v2', groupId: 'g9', stance: 'pro', text: '事件三 · B 视角。' },
+      { id: 'm9', eventId: 'e3', viewId: 'v3', groupId: 'g8', stance: 'pro', text: '军方代表的一句话。' },
+      { id: 'm10', eventId: 'e1', viewId: 'v1', kind: 'consensus', groupId: '', stance: 'pro', text: '美国的公开立场：这是国际视野中的整体口径。' },
+      { id: 'm11', eventId: 'e1', viewId: 'v2', kind: 'consensus', groupId: '', stance: 'con', text: '反方口径的“共识”示例。' },
+      { id: 'm12', eventId: 'e1', viewId: 'v1', kind: 'unstated', groupId: '', stance: 'pro', text: '未表明的意图：真正想推动的是这件事背后那步棋。' },
+      { id: 'm13', eventId: 'e3', viewId: 'v3', kind: 'unstated', groupId: '', stance: 'con', text: '未表明的顾虑：表面上不说，心里并不愿意。' },
+    ],
+    links: [
+      { from: 'm1', to: 'm4', label: '伏笔' },
+    ],
+  };
+}
+
+/* =========================================================
+   状态与几何
+   ========================================================= */
+let state = null;
+let LAYOUT = null;                           /* { rows, rects } */
+let worldW = 900, worldH = 600;
+let view = { x: 0, y: 0, s: 1 };
+let modalCtx = null;
+let suppressClick = false;
+
+const COL_W = 420;        /* 视角列宽（等距） */
+const AXIS_X = 200;       /* 事件轴 x；也等于第一列左边界 */
+const TOP_AXIS_Y = 56;    /* 顶部视角轴 */
+const ROW_TOP = TOP_AXIS_Y;
+const MIN_ROW = 76;
+const PAD_BOTTOM = 90;
+const MIN_S = 0.002;
+const MAX_S = 3;
+
+/* =========================================================
+   DOM 引用（boot 里赋值）
+   ========================================================= */
+let stage, world, axes, cellsEl, linklayer, labelsEl, modal, mTitle, mBody, mOk, mDel, mCancel, mClose, toastEl, fileIn;
+let INITIAL_BODY = '';
+
+/* =========================================================
+   渲染
+   ========================================================= */
+function layoutViewLabels() {
+  const labels = [...axes.querySelectorAll('.vlabel')];
+  if (!labels.length) return;
+  labels.forEach((el) => {
+    try { el.dataset.w = String(el.getComputedTextLength()); }
+    catch (e) { el.dataset.w = String((el.textContent || '').length * 14); }
+  });
+  const BASE_Y = 34, UP_Y = 14, GAP = 6;
+  const lastRight = [-1e9, -1e9];
+  labels.forEach((el) => {
+    const x = Number(el.getAttribute('x')) || 0;
+    const half = (Number(el.dataset.w) || 0) / 2;
+    const left = x - half, right = x + half;
+    let row = 0;
+    if (left < lastRight[0] + GAP) {
+      row = 1;
+      if (left < lastRight[1] + GAP) row = (lastRight[0] <= lastRight[1]) ? 0 : 1;
+    }
+    lastRight[row] = Math.max(lastRight[row], right);
+    el.setAttribute('y', String(row === 0 ? BASE_Y : UP_Y));
+  });
+}
+
+function renderAll() {
+  const labelW = AXIS_X - 28;
+  const labelEls = new Map();
+
+  /* 事件标签（左侧，HTML，可换行） */
+  labelsEl.innerHTML = '';
+  state.events.forEach((ev) => {
+    const lab = document.createElement('div');
+    lab.className = 'elabel';
+    lab.dataset.event = ev.id;
+    lab.style.width = labelW + 'px';
+    lab.textContent = ev.name;
+    labelsEl.appendChild(lab);
+    labelEls.set(ev.id, lab);
+  });
+
+  /* 单元格与模块 */
+  const viewIndex = new Map(state.views.map((v, i) => [v.id, i]));
+  cellsEl.innerHTML = '';
+  const cellEls = new Map();
+  state.events.forEach((ev) => {
+    state.views.forEach((vw) => {
+      const ci = viewIndex.get(vw.id);
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.event = ev.id;
+      cell.dataset.view = vw.id;
+      cell.style.width = COL_W + 'px';
+      cell.style.left = (AXIS_X + ci * COL_W) + 'px';
+      cell.style.top = '0px';
+      const cellGroups = state.groups.filter((g) => g.eventId === ev.id && g.viewId === vw.id);
+      const consensus = state.modules.find((m) => m.kind === 'consensus' && m.eventId === ev.id && m.viewId === vw.id);
+
+      /* 共识：横向占满整格，放在分组上方 */
+      if (consensus) {
+        const wrap = document.createElement('div');
+        wrap.className = 'consensus-wrap';
+        const head = document.createElement('div');
+        head.className = 'chead';
+        head.textContent = '共识';
+        wrap.appendChild(head);
+        const el = document.createElement('div');
+        el.className = 'mod consensus ' + (consensus.stance === 'con' ? 'con' : 'pro');
+        el.dataset.mod = consensus.id;
+        el.textContent = consensus.text;
+        wrap.appendChild(el);
+        cell.appendChild(wrap);
+      } else {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cell-add consensus-add';
+        btn.dataset.newConsensusEvent = ev.id;
+        btn.dataset.newConsensusView = vw.id;
+        btn.textContent = '＋ 共识';
+        cell.appendChild(btn);
+      }
+
+      /* 未表明：横向占满整格，位于共识下方、分组上方，可多个 */
+      const unstated = state.modules.filter((m) => m.kind === 'unstated' && m.eventId === ev.id && m.viewId === vw.id);
+      if (unstated.length) {
+        const uWrap = document.createElement('div');
+        uWrap.className = 'unstated-wrap';
+        const uHead = document.createElement('div');
+        uHead.className = 'chead';
+        uHead.textContent = '未表明';
+        uWrap.appendChild(uHead);
+        unstated.forEach((m) => {
+          const el = document.createElement('div');
+          el.className = 'mod unstated ' + (m.stance === 'con' ? 'con' : 'pro');
+          el.dataset.mod = m.id;
+          el.textContent = m.text;
+          uWrap.appendChild(el);
+        });
+        const uAdd = document.createElement('button');
+        uAdd.type = 'button';
+        uAdd.className = 'cell-add unstated-add';
+        uAdd.dataset.newUnstatedEvent = ev.id;
+        uAdd.dataset.newUnstatedView = vw.id;
+        uAdd.textContent = '＋ 模块';
+        uWrap.appendChild(uAdd);
+        cell.appendChild(uWrap);
+      } else {
+        const uBtn = document.createElement('button');
+        uBtn.type = 'button';
+        uBtn.className = 'cell-add unstated-add';
+        uBtn.dataset.newUnstatedEvent = ev.id;
+        uBtn.dataset.newUnstatedView = vw.id;
+        uBtn.textContent = '＋ 未表明';
+        cell.appendChild(uBtn);
+      }
+
+      /* 分组：最多三组，横向并排 */
+      if (cellGroups.length) {
+        const row = document.createElement('div');
+        row.className = 'growrow';
+        cellGroups.forEach((g) => {
+          const gEl = document.createElement('div');
+          gEl.className = 'modgroup';
+
+          const head = document.createElement('div');
+          head.className = 'ghead';
+          head.dataset.group = g.id;
+          const gname = document.createElement('span');
+          gname.className = 'gname';
+          gname.textContent = g.name;
+          const gnum = document.createElement('span');
+          gnum.className = 'gnum';
+          const gmods = state.modules.filter((m) => m.kind !== 'consensus' && m.groupId === g.id && m.eventId === ev.id && m.viewId === vw.id);
+          gnum.textContent = gmods.length + ' 条';
+          head.appendChild(gname);
+          head.appendChild(gnum);
+          gEl.appendChild(head);
+
+          gmods.forEach((m) => {
+            const el = document.createElement('div');
+            el.className = 'mod ' + (m.stance === 'con' ? 'con' : 'pro');
+            el.dataset.mod = m.id;
+            el.textContent = m.text;
+            gEl.appendChild(el);
+          });
+
+          const add = document.createElement('button');
+          add.type = 'button';
+          add.className = 'cell-add mod-add';
+          add.dataset.newEvent = ev.id;
+          add.dataset.newView = vw.id;
+          add.dataset.newGroup = g.id;
+          add.textContent = '＋ 模块';
+          gEl.appendChild(add);
+          row.appendChild(gEl);
+        });
+        cell.appendChild(row);
+      }
+
+      if (cellGroups.length < 3) {
+        const ga = document.createElement('button');
+        ga.type = 'button';
+        ga.className = 'cell-add group-add';
+        ga.dataset.addGroupEvent = ev.id;
+        ga.dataset.addGroupView = vw.id;
+        ga.textContent = '＋ 添加组（' + cellGroups.length + '/3）';
+        cell.appendChild(ga);
+      }
+
+      cellsEl.appendChild(cell);
+      cellEls.set(ev.id + '|' + vw.id, cell);
+    });
+  });
+
+  /* 先量每个事件标签的高度 */
+  const labelH = new Map();
+  labelEls.forEach((el, id) => labelH.set(id, el.offsetHeight));
+
+  /* 行高：该事件在所有视角列中，最高的模块堆叠（单元格）决定 */
+  const rows = [];
+  let y = ROW_TOP;
+  state.events.forEach((ev) => {
+    let maxCell = 0;
+    state.views.forEach((vw) => {
+      const c = cellEls.get(ev.id + '|' + vw.id);
+      if (c) maxCell = Math.max(maxCell, c.offsetHeight);
+    });
+    const h = Math.max(MIN_ROW, maxCell, (labelH.get(ev.id) || 0) + 24);
+    rows.push({ id: ev.id, name: ev.name, top: y, height: h, center: y + h / 2 });
+    y += h;
+  });
+
+  /* 定位单元格与事件标签 */
+  rows.forEach((r) => {
+    state.views.forEach((vw) => {
+      const c = cellEls.get(r.id + '|' + vw.id);
+      if (c) c.style.top = r.top + 'px';
+    });
+    const lab = labelEls.get(r.id);
+    if (lab) {
+      lab.style.top = r.center + 'px';
+      lab.style.transform = 'translateY(-50%)';
+    }
+  });
+
+  /* 尺寸 */
+  const totalBottom = y;
+  const chartRight = AXIS_X + Math.max(1, state.views.length) * COL_W;
+  worldW = Math.max(760, chartRight + 40);
+  worldH = Math.max(340, totalBottom + PAD_BOTTOM);
+  world.style.width = worldW + 'px';
+  world.style.height = worldH + 'px';
+  axes.setAttribute('width', worldW);
+  axes.setAttribute('height', worldH);
+  axes.setAttribute('viewBox', '0 0 ' + worldW + ' ' + worldH);
+
+  const line = 'vector-effect="non-scaling-stroke"';
+  let s = '';
+
+  /* 行分隔线（每条事件一行，行高由堆叠决定） */
+  rows.forEach((r) => {
+    s += '<line x1="' + AXIS_X + '" y1="' + r.top + '" x2="' + chartRight + '" y2="' + r.top + '" stroke="rgba(255,255,255,.1)" stroke-width="1" ' + line + '/>';
+  });
+  if (rows.length) {
+    const last = rows[rows.length - 1];
+    s += '<line x1="' + AXIS_X + '" y1="' + (last.top + last.height) + '" x2="' + chartRight + '" y2="' + (last.top + last.height) + '" stroke="rgba(255,255,255,.1)" stroke-width="1" ' + line + '/>';
+  }
+
+  /* 视角列竖线（等距） */
+  for (let i = 0; i <= state.views.length; i++) {
+    const x = AXIS_X + i * COL_W;
+    s += '<line x1="' + x + '" y1="' + TOP_AXIS_Y + '" x2="' + x + '" y2="' + totalBottom + '" stroke="rgba(255,255,255,.1)" stroke-width="1" ' + line + '/>';
+  }
+
+  /* 两条正交轴：纵轴=事件，横轴=视角 */
+  s += '<line x1="' + AXIS_X + '" y1="' + TOP_AXIS_Y + '" x2="' + AXIS_X + '" y2="' + totalBottom + '" stroke="#3b4a61" stroke-width="2" ' + line + '/>';
+  s += '<line x1="' + AXIS_X + '" y1="' + TOP_AXIS_Y + '" x2="' + chartRight + '" y2="' + TOP_AXIS_Y + '" stroke="#3b4a61" stroke-width="2" ' + line + '/>';
+
+  /* 事件刻度 */
+  rows.forEach((r) => {
+    s += '<line x1="' + (AXIS_X - 7) + '" y1="' + r.center + '" x2="' + AXIS_X + '" y2="' + r.center + '" stroke="#3b4a61" stroke-width="1.5" ' + line + '/>';
+  });
+
+  /* 视角标签（顶部） */
+  state.views.forEach((vw, i) => {
+    const cx = AXIS_X + i * COL_W + COL_W / 2;
+    s += '<text class="vlabel" data-view="' + esc(vw.id) + '" x="' + cx + '" y="34" text-anchor="middle" font-size="14" font-weight="600" fill="#d6e4f7">' + esc(vw.name) + '</text>';
+  });
+
+  axes.innerHTML = s;
+  layoutViewLabels();
+
+  /* 模块矩形（用于关联线锚点） */
+  const wr = world.getBoundingClientRect();
+  const rects = new Map();
+  cellsEl.querySelectorAll('.mod').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    rects.set(el.dataset.mod, {
+      x: (r.left - wr.left) / view.s,
+      y: (r.top - wr.top) / view.s,
+      w: r.width / view.s,
+      h: r.height / view.s,
+    });
+  });
+  LAYOUT = { rows, rects };
+
+  /* 模块关联线 */
+  let linkSvg = '';
+  state.links.forEach((l) => {
+    const a = rects.get(l.from), b = rects.get(l.to);
+    if (!a || !b) return;
+    const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
+    const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+    let ax, ay, bx, by;
+    if (Math.abs(bcx - acx) < 1) {
+      const down = bcy >= acy;
+      ax = acx; ay = down ? a.y + a.h : a.y;
+      bx = bcx; by = down ? b.y : b.y + b.h;
+    } else {
+      const right = bcx >= acx;
+      ax = right ? a.x + a.w : a.x; ay = acy;
+      bx = right ? b.x : b.x + b.w; by = bcy;
+    }
+    const dx = bx - ax, dy = by - ay;
+    const dist = Math.hypot(dx, dy) || 1;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    const nx = -dy / dist, ny = dx / dist;
+    const curve = Math.min(70, 18 + dist * 0.07);
+    const cx = mx + nx * curve, cy = my + ny * curve;
+    const tx = 0.25 * ax + 0.5 * cx + 0.25 * bx;
+    const ty = 0.25 * ay + 0.5 * cy + 0.25 * by;
+    linkSvg += '<g class="mlink">' +
+      '<path d="M ' + ax + ' ' + ay + ' Q ' + cx + ' ' + cy + ' ' + bx + ' ' + by + '" fill="none" stroke="rgba(240,190,90,.85)" stroke-width="1.6" marker-end="url(#arrow)" vector-effect="non-scaling-stroke"/>' +
+      (l.label ? '<text class="mlink-label" x="' + tx + '" y="' + (ty - 6) + '" text-anchor="middle" font-size="12" fill="#f0c05a" stroke="#0b0f15" stroke-width="3" paint-order="stroke">' + esc(l.label) + '</text>' : '') +
+      '</g>';
+  });
+  linklayer.setAttribute('width', worldW);
+  linklayer.setAttribute('height', worldH);
+  linklayer.setAttribute('viewBox', '0 0 ' + worldW + ' ' + worldH);
+  linklayer.innerHTML = '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="rgba(240,190,90,.9)"/></marker></defs>' + linkSvg;
+}
+
+/* =========================================================
+   视图变换
+   ========================================================= */
+function applyView() {
+  world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
+}
+
+function fitAll() {
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const s = Math.min(sw / worldW, sh / worldH, 1.2);
+  view.s = Math.max(MIN_S, s);
+  view.x = (sw - worldW * view.s) / 2;
+  view.y = Math.max(0, (sh - worldH * view.s) / 2);
+  applyView();
+}
+
+function fitWidthTop() {
+  const sw = stage.clientWidth;
+  view.s = Math.min(1.2, Math.max(MIN_S, sw / worldW));
+  view.x = (sw - worldW * view.s) / 2;
+  view.y = 0;
+  applyView();
+}
+
+function centerOn(wx, wy, minScale) {
+  view.s = Math.max(view.s, minScale || 0.8);
+  view.x = stage.clientWidth / 2 - wx * view.s;
+  view.y = stage.clientHeight / 2 - wy * view.s;
+  applyView();
+}
+
+function zoomAt(px, py, factor) {
+  const wx = (px - view.x) / view.s;
+  const wy = (py - view.y) / view.s;
+  let ns = view.s * factor;
+  ns = Math.min(MAX_S, Math.max(MIN_S, ns));
+  view.x = px - wx * ns;
+  view.y = py - wy * ns;
+  view.s = ns;
+  applyView();
+}
+
+/* =========================================================
+   交互：缩放 / 平移 / 点击
+   ========================================================= */
+function stageLocal(cx, cy) {
+  const r = stage.getBoundingClientRect();
+  return { x: cx - r.left, y: cy - r.top };
+}
+
+function bootInteraction() {
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const p = stageLocal(e.clientX, e.clientY);
+    zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+
+  /* 中键（滚轮键）也用来拖动平移；同时屏蔽浏览器自带的“中键自动滚动” */
+  stage.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+    if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      pinch = null;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      drag = null;
+    }
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 1 && drag) {
+      const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly;
+      drag.lx = e.clientX; drag.ly = e.clientY;
+      if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) > 5) {
+        drag.moved = true;
+        try { stage.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+        stage.classList.add('grabbing');
+      }
+      if (drag.moved) { view.x += dx; view.y += dy; applyView(); suppressClick = true; }
+    } else if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const p = stageLocal(mx, my);
+      zoomAt(p.x, p.y, d / pinch.dist);
+      view.x += mx - pinch.mx;
+      view.y += my - pinch.my;
+      applyView();
+      pinch = { dist: d, mx, my };
+      suppressClick = true;
+    }
+  });
+
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) {
+      if (drag && drag.moved) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 80);
+      }
+      drag = null;
+      stage.classList.remove('grabbing');
+    } else if (pointers.size === 1) {
+      const p = [...pointers.values()][0];
+      drag = { sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: true };
+    }
+  };
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
+
+  stage.addEventListener('click', (e) => {
+    if (suppressClick) return;
+
+    const vEl = e.target.closest && e.target.closest('text[data-view]');
+    if (vEl) { openViewEditor(vEl.dataset.view); return; }
+    const eEl = e.target.closest && e.target.closest('.elabel');
+    if (eEl) { openEventEditor(eEl.dataset.event); return; }
+    const gh = e.target.closest && e.target.closest('.ghead');
+    if (gh) { openGroupEditor(gh.dataset.group); return; }
+    const addCon = e.target.closest && e.target.closest('.consensus-add');
+    if (addCon) { openNewConsensus(addCon.dataset.newConsensusEvent, addCon.dataset.newConsensusView); return; }
+    const addU = e.target.closest && e.target.closest('.unstated-add');
+    if (addU) { openNewUnstated(addU.dataset.newUnstatedEvent, addU.dataset.newUnstatedView); return; }
+    const addMod = e.target.closest && e.target.closest('.mod-add');
+    if (addMod) { openNewModule(addMod.dataset.newEvent, addMod.dataset.newView, addMod.dataset.newGroup); return; }
+    const addGrp = e.target.closest && e.target.closest('.group-add');
+    if (addGrp) { openNewGroup(addGrp.dataset.addGroupEvent, addGrp.dataset.addGroupView); return; }
+    const modEl = e.target.closest && e.target.closest('.mod');
+    if (modEl) { openModuleEditor(modEl.dataset.mod); return; }
+
+    /* 点空白单元格 → 新建模块 */
+    if (!LAYOUT) return;
+    const p = stageLocal(e.clientX, e.clientY);
+    const wx = (p.x - view.x) / view.s;
+    const wy = (p.y - view.y) / view.s;
+    const row = LAYOUT.rows.find((r) => wy >= r.top && wy < r.top + r.height);
+    if (!row) return;
+    if (wx < AXIS_X) return;
+    const ci = Math.floor((wx - AXIS_X) / COL_W);
+    if (ci < 0 || ci >= state.views.length) return;
+    openNewModule(row.id, state.views[ci].id);
+  });
+}
+
+/* =========================================================
+   弹窗与编辑
+   ========================================================= */
+function showModal(title, bodyHtml, opts) {
+  opts = opts || {};
+  mTitle.textContent = title;
+  mBody.innerHTML = bodyHtml;
+  mOk.hidden = !!opts.noOk;
+  mOk.textContent = opts.okText || '保存';
+  mDel.hidden = !opts.onDel;
+  mCancel.textContent = opts.cancelText || '取消';
+  modalCtx = opts;
+  modal.hidden = false;
+  const f = mBody.querySelector('textarea') || mBody.querySelector('input');
+  if (f) setTimeout(() => { try { f.focus(); } catch (e) { /* 忽略 */ } }, 30);
+}
+
+function closeModal() { modal.hidden = true; modalCtx = null; }
+
+function moveById(arr, id, dir) {
+  const i = arr.findIndex((x) => x.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= arr.length) return false;
+  const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  return true;
+}
+
+function openEventEditor(id) {
+  const ev = state.events.find((x) => x.id === id);
+  if (!ev) return;
+  showModal('事件 · ' + ev.name,
+    '<label class="lb">事件名（纵轴）</label><input id="fEvName" class="in" value="' + esc(ev.name) + '">' +
+    '<div class="row2" style="margin-top:10px"><button type="button" class="btn small" id="evUp">↑ 上移</button>' +
+    '<button type="button" class="btn small" id="evDown">↓ 下移</button>' +
+    '<button type="button" class="btn small" id="evInsertAfter">＋ 在后面插入事件</button></div>',
+    {
+      onOk: () => {
+        ev.name = document.getElementById('fEvName').value.trim() || '事件';
+        save(); renderAll(); applyView(); closeModal();
+      },
+      onDel: () => {
+        state.events = state.events.filter((x) => x.id !== id);
+        state.modules = state.modules.filter((m) => m.eventId !== id);
+        state.groups = state.groups.filter((g) => g.eventId !== id);
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+  const sync = () => {
+    const el = document.getElementById('fEvName');
+    if (el) ev.name = el.value.trim() || '事件';
+  };
+  const up = document.getElementById('evUp'), down = document.getElementById('evDown');
+  if (up) up.addEventListener('click', () => {
+    sync();
+    if (moveById(state.events, id, -1)) { save(); renderAll(); applyView(); }
+    openEventEditor(id);
+  });
+  if (down) down.addEventListener('click', () => {
+    sync();
+    if (moveById(state.events, id, 1)) { save(); renderAll(); applyView(); }
+    openEventEditor(id);
+  });
+  const insBtn = document.getElementById('evInsertAfter');
+  if (insBtn) insBtn.addEventListener('click', () => {
+    sync();
+    save(); renderAll(); applyView();
+    closeModal();
+    openInsertEventModal(id);
+  });
+}
+
+function openViewEditor(id) {
+  const vw = state.views.find((x) => x.id === id);
+  if (!vw) return;
+  showModal('视角 · ' + vw.name,
+    '<label class="lb">视角名（横轴）</label><input id="fVwName" class="in" value="' + esc(vw.name) + '">' +
+    '<div class="row2" style="margin-top:10px"><button type="button" class="btn small" id="vwLeft">← 左移</button>' +
+    '<button type="button" class="btn small" id="vwRight">→ 右移</button>' +
+    '<button type="button" class="btn small" id="vwInsertAfter">＋ 在右侧插入视角</button></div>',
+    {
+      onOk: () => {
+        vw.name = document.getElementById('fVwName').value.trim() || '视角';
+        save(); renderAll(); applyView(); closeModal();
+      },
+      onDel: () => {
+        state.views = state.views.filter((x) => x.id !== id);
+        state.modules = state.modules.filter((m) => m.viewId !== id);
+        state.groups = state.groups.filter((g) => g.viewId !== id);
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+  const sync = () => {
+    const el = document.getElementById('fVwName');
+    if (el) vw.name = el.value.trim() || '视角';
+  };
+  const left = document.getElementById('vwLeft'), right = document.getElementById('vwRight');
+  if (left) left.addEventListener('click', () => {
+    sync();
+    if (moveById(state.views, id, -1)) { save(); renderAll(); applyView(); }
+    openViewEditor(id);
+  });
+  if (right) right.addEventListener('click', () => {
+    sync();
+    if (moveById(state.views, id, 1)) { save(); renderAll(); applyView(); }
+    openViewEditor(id);
+  });
+  const insBtn = document.getElementById('vwInsertAfter');
+  if (insBtn) insBtn.addEventListener('click', () => {
+    sync();
+    save(); renderAll(); applyView();
+    closeModal();
+    openInsertViewModal(id);
+  });
+}
+
+function addEvent() {
+  const ev = { id: uid('e'), name: '事件 ' + (state.events.length + 1) };
+  state.events.push(ev);
+  save(); renderAll(); applyView();
+  const row = LAYOUT && LAYOUT.rows.find((r) => r.id === ev.id);
+  if (row) centerOn(AXIS_X + COL_W / 2, row.center, 0.8);
+  openEventEditor(ev.id);
+}
+
+function addView() {
+  const vw = { id: uid('v'), name: '视角 ' + (state.views.length + 1) };
+  state.views.push(vw);
+  save(); renderAll(); applyView();
+  const ci = state.views.length - 1;
+  centerOn(AXIS_X + ci * COL_W + COL_W / 2, ROW_TOP + 60, 0.8);
+  openViewEditor(vw.id);
+}
+
+function openInsertViewModal(afterId) {
+  const opts = '<option value="">（最前面）</option>' + state.views.map((v) =>
+    '<option value="' + esc(v.id) + '"' + (v.id === afterId ? ' selected' : '') + '>' + esc(v.name) + '</option>'
+  ).join('');
+  showModal('插入新视角',
+    '<label class="lb">插在哪个视角后面</label><select id="fInsViewAfter" class="in">' + opts + '</select>' +
+    '<div class="tip" id="fInsViewInfo"></div>' +
+    '<label class="lb">新视角（每行一个，可以一次插入多个）</label>' +
+    '<textarea id="fInsViewLines" class="in" rows="4" placeholder="视角 D&#10;视角 E"></textarea>',
+    {
+      onOk: () => {
+        const after = document.getElementById('fInsViewAfter').value;
+        const names = document.getElementById('fInsViewLines').value.split('\n').map((s) => s.trim()).filter(Boolean);
+        if (!names.length) { toast('至少写一行'); return; }
+        let idx = 0;
+        if (after) {
+          const i = state.views.findIndex((v) => v.id === after);
+          idx = i < 0 ? state.views.length : i + 1;
+        }
+        const created = names.map((name) => ({ id: uid('v'), name }));
+        state.views.splice(idx, 0, ...created);
+        save(); renderAll(); applyView(); closeModal();
+        const ni = state.views.findIndex((v) => v.id === created[0].id);
+        if (ni >= 0) centerOn(AXIS_X + ni * COL_W + COL_W / 2, ROW_TOP + 80, 0.8);
+        toast('已插入 ' + created.length + ' 个视角，后面的视角已自动右移');
+      },
+    });
+  const sel = document.getElementById('fInsViewAfter');
+  const info = document.getElementById('fInsViewInfo');
+  const upd = () => {
+    const after = sel.value;
+    if (!after) { info.textContent = '会插在最前面；横轴等间距，后面的视角自动右移。'; return; }
+    const i = state.views.findIndex((v) => v.id === after);
+    const p = state.views[i], n = state.views[i + 1];
+    info.textContent = n
+      ? '插在 ' + p.name + ' 和 ' + n.name + ' 之间；后面的视角自动右移。'
+      : '插在 ' + p.name + ' 后面。';
+  };
+  sel.addEventListener('change', upd);
+  upd();
+}
+
+function openInsertEventModal(afterId) {
+  const opts = '<option value="">（最前面）</option>' + state.events.map((e) =>
+    '<option value="' + esc(e.id) + '"' + (e.id === afterId ? ' selected' : '') + '>' + esc(e.name) + '</option>'
+  ).join('');
+  showModal('插入新事件',
+    '<label class="lb">插在哪个事件后面</label><select id="fInsEvAfter" class="in">' + opts + '</select>' +
+    '<div class="tip" id="fInsEvInfo"></div>' +
+    '<label class="lb">新事件（每行一个，可以一次插入多个）</label>' +
+    '<textarea id="fInsEvLines" class="in" rows="4" placeholder="事件四&#10;事件五"></textarea>',
+    {
+      onOk: () => {
+        const after = document.getElementById('fInsEvAfter').value;
+        const names = document.getElementById('fInsEvLines').value.split('\n').map((s) => s.trim()).filter(Boolean);
+        if (!names.length) { toast('至少写一行'); return; }
+        let idx = 0;
+        if (after) {
+          const i = state.events.findIndex((e) => e.id === after);
+          idx = i < 0 ? state.events.length : i + 1;
+        }
+        const created = names.map((name) => ({ id: uid('e'), name }));
+        state.events.splice(idx, 0, ...created);
+        save(); renderAll(); applyView(); closeModal();
+        const row = LAYOUT && LAYOUT.rows.find((r) => r.id === created[0].id);
+        if (row) centerOn(AXIS_X + COL_W / 2, row.center, 0.8);
+        toast('已插入 ' + created.length + ' 个事件，后面的行已自动下移');
+      },
+    });
+  const sel = document.getElementById('fInsEvAfter');
+  const info = document.getElementById('fInsEvInfo');
+  const upd = () => {
+    const after = sel.value;
+    const i = after ? state.events.findIndex((e) => e.id === after) : -1;
+    const p = i >= 0 ? state.events[i] : null;
+    const n = i >= 0 ? state.events[i + 1] : state.events[0];
+    info.textContent = (p ? '插在 ' + p.name + (n ? ' 和 ' + n.name + ' 之间' : ' 后面') : '插在最前面' + (n ? '（' + n.name + ' 之前）' : '')) +
+      '；后面的行自动下移，新行的高度仍由堆叠决定。';
+  };
+  sel.addEventListener('change', upd);
+  upd();
+}
+
+/* ---------- 模块 ---------- */
+function groupOf(mod) {
+  return state.groups.find((g) => g.id === mod.groupId && g.eventId === mod.eventId && g.viewId === mod.viewId) || null;
+}
+
+function shortModule(m) {
+  const ev = state.events.find((e) => e.id === m.eventId);
+  const vw = state.views.find((v) => v.id === m.viewId);
+  const g = groupOf(m);
+  const where = m.kind === 'consensus' ? '共识' : (m.kind === 'unstated' ? '未表明' : (g ? g.name : '?'));
+  return (ev ? ev.name : '?') + ' · ' + (vw ? vw.name : '?') + ' · ' + where + ' · ' + String(m.text || '').replace(/\s+/g, ' ').slice(0, 16);
+}
+
+function moduleLinksHtml(mod) {
+  const rows = state.links.filter((l) => l.from === mod.id).map((l) => {
+    const tgt = state.modules.find((m) => m.id === l.to);
+    return '<div class="linkrow"><span>→ ' + esc(tgt ? shortModule(tgt) : '（已删除）') +
+      (l.label ? ' <b class="lk">[' + esc(l.label) + ']</b>' : '') +
+      '</span><button type="button" class="btn small" data-del-link="' + esc(l.to) + '">删除</button></div>';
+  }).join('');
+  const others = state.modules.filter((m) => m.id !== mod.id);
+  const opts = others.map((m) => '<option value="' + esc(m.id) + '">' + esc(shortModule(m)) + '</option>').join('');
+  return '<div class="lb">关联模块（从本模块指向，用金色箭头显示）</div>' +
+    (rows || '<div class="tip">暂无关联</div>') +
+    (others.length ? '<div class="row2"><select id="fLinkTo" class="in">' + opts + '</select>' +
+      '<input id="fLinkLabel" class="in" placeholder="关系词（呼应/矛盾/伏笔…）">' +
+      '<button type="button" class="btn small" id="fLinkAdd">＋ 关联</button></div>' : '');
+}
+
+function openNewGroup(eventId, viewId) {
+  const ev = state.events.find((e) => e.id === eventId);
+  const vw = state.views.find((v) => v.id === viewId);
+  if (!ev || !vw) return;
+  const cur = state.groups.filter((g) => g.eventId === eventId && g.viewId === viewId);
+  if (cur.length >= 3) { toast('每个格子最多 3 个组'); return; }
+  showModal('新组 · ' + ev.name + ' · ' + vw.name,
+    '<label class="lb">组名（例如：白宫官方 / 在野党 / 军方）</label>' +
+    '<input id="fGroupName" class="in" value="' + esc('组 ' + (cur.length + 1)) + '">',
+    {
+      onOk: () => {
+        const name = document.getElementById('fGroupName').value.trim() || ('组 ' + (cur.length + 1));
+        state.groups.push({ id: uid('g'), eventId, viewId, name });
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+}
+
+function moveGroup(g, dir) {
+  const peers = state.groups.filter((x) => x.eventId === g.eventId && x.viewId === g.viewId);
+  const i = peers.indexOf(g), j = i + dir;
+  if (i < 0 || j < 0 || j >= peers.length) return false;
+  const other = peers[j];
+  const a = state.groups.indexOf(g), b = state.groups.indexOf(other);
+  state.groups[a] = other;
+  state.groups[b] = g;
+  return true;
+}
+
+function openGroupEditor(id) {
+  const g = state.groups.find((x) => x.id === id);
+  if (!g) return;
+  showModal('组 · ' + g.name,
+    '<label class="lb">组名</label><input id="fGroupName" class="in" value="' + esc(g.name) + '">' +
+    '<div class="row2" style="margin-top:10px"><button type="button" class="btn small" data-group-move="-1">↑ 上移</button>' +
+    '<button type="button" class="btn small" data-group-move="1">↓ 下移</button></div>',
+    {
+      onOk: () => {
+        g.name = document.getElementById('fGroupName').value.trim() || g.name;
+        save(); renderAll(); applyView(); closeModal();
+      },
+      onDel: () => {
+        const cnt = state.modules.filter((m) => m.groupId === g.id).length;
+        if (cnt && !confirm('删除这一组以及组内 ' + cnt + ' 个模块？')) return;
+        state.modules = state.modules.filter((m) => m.groupId !== g.id);
+        state.groups = state.groups.filter((x) => x.id !== g.id);
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+  const sync = () => {
+    const el = document.getElementById('fGroupName');
+    if (el) g.name = el.value.trim() || g.name;
+  };
+  mBody.querySelectorAll('[data-group-move]').forEach((b) => {
+    b.addEventListener('click', () => {
+      sync();
+      if (moveGroup(g, Number(b.dataset.groupMove))) { save(); renderAll(); applyView(); }
+      openGroupEditor(g.id);
+    });
+  });
+}
+
+function openNewConsensus(eventId, viewId) {
+  const ev = state.events.find((e) => e.id === eventId);
+  const vw = state.views.find((v) => v.id === viewId);
+  if (!ev || !vw) return;
+  const exists = state.modules.some((m) => m.kind === 'consensus' && m.eventId === eventId && m.viewId === viewId);
+  if (exists) { toast('这个格子已经有共识了'); return; }
+  showModal('共识 · ' + ev.name + ' · ' + vw.name,
+    '<div class="tip">共识横向占满整个格子，代表这个国家/视角对外呈现的整体观念。</div>' +
+    '<label class="lb">立场</label><div class="stance-pick">' +
+      '<label><input type="radio" name="fStance" value="pro" checked> 正方（原底色）</label>' +
+      '<label><input type="radio" name="fStance" value="con"> 反方（暗红底色）</label></div>' +
+    '<label class="lb">正文</label>' +
+    '<textarea id="fModText" class="in" rows="4" placeholder="这个国家/视角在国际视野之上的整体观念…"></textarea>',
+    {
+      onOk: () => {
+        const text = document.getElementById('fModText').value.trim();
+        if (!text) { closeModal(); return; }
+        const stEl = document.querySelector('input[name="fStance"]:checked');
+        const stance = stEl && stEl.value === 'con' ? 'con' : 'pro';
+        state.modules.push({ id: uid('m'), eventId, viewId, kind: 'consensus', groupId: '', text, stance });
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+}
+
+function openNewUnstated(eventId, viewId) {
+  const ev = state.events.find((e) => e.id === eventId);
+  const vw = state.views.find((v) => v.id === viewId);
+  if (!ev || !vw) return;
+  showModal('未表明 · ' + ev.name + ' · ' + vw.name,
+    '<div class="tip">未表明：横向占满整个格子，表示这个视角各组的共同意愿里，没有在世界上公开表明的那些隐性追求。</div>' +
+    '<label class="lb">立场</label><div class="stance-pick">' +
+      '<label><input type="radio" name="fStance" value="pro" checked> 正方（原底色）</label>' +
+      '<label><input type="radio" name="fStance" value="con"> 反方（暗红底色）</label></div>' +
+    '<label class="lb">正文</label>' +
+    '<textarea id="fModText" class="in" rows="4" placeholder="这个视角没有公开表明、但真正想要的…"></textarea>',
+    {
+      onOk: () => {
+        const text = document.getElementById('fModText').value.trim();
+        if (!text) { closeModal(); return; }
+        const stEl = document.querySelector('input[name="fStance"]:checked');
+        const stance = stEl && stEl.value === 'con' ? 'con' : 'pro';
+        state.modules.push({ id: uid('m'), eventId, viewId, kind: 'unstated', groupId: '', text, stance });
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+}
+
+function openNewModule(eventId, viewId, presetGroupId) {
+  const ev = state.events.find((e) => e.id === eventId);
+  const vw = state.views.find((v) => v.id === viewId);
+  if (!ev || !vw) return;
+  const cellGroups = state.groups.filter((g) => g.eventId === eventId && g.viewId === viewId);
+  const canNew = cellGroups.length < 3;
+  let opts = cellGroups.map((g) =>
+    '<option value="' + esc(g.id) + '"' + (g.id === presetGroupId ? ' selected' : '') + '>' + esc(g.name) + '</option>'
+  ).join('');
+  if (!cellGroups.length) opts = '<option value="__new">＋ 新建组</option>';
+  else if (canNew) opts += '<option value="__new">＋ 新建组…</option>';
+
+  showModal('新模块 · ' + ev.name + ' · ' + vw.name,
+    '<label class="lb">组别</label><select id="fModGroup" class="in">' + opts + '</select>' +
+    '<label class="lb">新组名（选了“＋ 新建组”时填，可留空用默认名）</label>' +
+    '<input id="fModNewGroup" class="in" placeholder="例如：在野党">' +
+    '<label class="lb">立场</label><div class="stance-pick">' +
+      '<label><input type="radio" name="fStance" value="pro" checked> 正方（原底色）</label>' +
+      '<label><input type="radio" name="fStance" value="con"> 反方（暗红底色）</label></div>' +
+    '<label class="lb">正文（这个视角下这件事的内容）</label>' +
+    '<textarea id="fModText" class="in" rows="4" placeholder="写点什么…"></textarea>',
+    {
+      onOk: () => {
+        const text = document.getElementById('fModText').value.trim();
+        if (!text) { closeModal(); return; }
+        let gid = document.getElementById('fModGroup').value;
+        if (gid === '__new') {
+          const cur = state.groups.filter((g) => g.eventId === eventId && g.viewId === viewId);
+          if (cur.length >= 3) { toast('每个格子最多 3 个组'); return; }
+          const name = (document.getElementById('fModNewGroup').value.trim()) || ('组 ' + (cur.length + 1));
+          const g = { id: uid('g'), eventId, viewId, name };
+          state.groups.push(g);
+          gid = g.id;
+        }
+        if (!gid) { toast('先选一个组'); return; }
+        const stEl = document.querySelector('input[name="fStance"]:checked');
+        const stance = stEl && stEl.value === 'con' ? 'con' : 'pro';
+        state.modules.push({ id: uid('m'), eventId, viewId, groupId: gid, text, stance });
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+
+  const sel = document.getElementById('fModGroup');
+  const ng = document.getElementById('fModNewGroup');
+  const toggle = () => { if (ng) ng.hidden = sel.value !== '__new'; };
+  sel.addEventListener('change', toggle);
+  toggle();
+}
+
+function moveModule(mod, dir) {
+  const peers = state.modules.filter((m) => m.eventId === mod.eventId && m.viewId === mod.viewId && m.kind === mod.kind && m.groupId === mod.groupId);
+  const i = peers.indexOf(mod), j = i + dir;
+  if (i < 0 || j < 0 || j >= peers.length) return false;
+  const other = peers[j];
+  const a = state.modules.indexOf(mod), b = state.modules.indexOf(other);
+  state.modules[a] = other;
+  state.modules[b] = mod;
+  return true;
+}
+
+function syncModuleForm(mod) {
+  const ta = document.getElementById('fModText');
+  if (ta) {
+    const t = ta.value.trim();
+    if (t) mod.text = t;
+  }
+  const gs = document.getElementById('fModGroup');
+  if (gs && gs.value && state.groups.some((g) => g.id === gs.value && g.eventId === mod.eventId && g.viewId === mod.viewId)) {
+    mod.groupId = gs.value;
+  }
+  const st = document.querySelector('input[name="fStance"]:checked');
+  if (st) mod.stance = st.value === 'con' ? 'con' : 'pro';
+}
+
+function openModuleEditor(id) {
+  const mod = state.modules.find((x) => x.id === id);
+  if (!mod) return;
+  const ev = state.events.find((e) => e.id === mod.eventId) || { name: '?' };
+  const vw = state.views.find((v) => v.id === mod.viewId) || { name: '?' };
+  const cellGroups = state.groups.filter((g) => g.eventId === mod.eventId && g.viewId === mod.viewId);
+  const gOpts = cellGroups.map((g) =>
+    '<option value="' + esc(g.id) + '"' + (g.id === mod.groupId ? ' selected' : '') + '>' + esc(g.name) + '</option>'
+  ).join('');
+  const isCon = mod.stance === 'con';
+  const isConsensus = mod.kind === 'consensus';
+  const isUnstated = mod.kind === 'unstated';
+  const whole = isConsensus || isUnstated;
+  const groupHtml = whole
+    ? '<div class="tip">' + (isConsensus
+        ? '共识：横向占满整个格子，代表这个国家/视角对外的整体观念。'
+        : '未表明：横向占满整个格子，表示没有公开表明的隐性追求。') + '</div>'
+    : '<label class="lb">组别</label><select id="fModGroup" class="in">' + gOpts + '</select>';
+  const moveHtml = isConsensus ? '' :
+    '<div class="row2" style="margin-top:10px"><button type="button" class="btn small" data-mod-move="-1">↑ 上移</button>' +
+    '<button type="button" class="btn small" data-mod-move="1">↓ 下移</button></div>';
+  showModal((isConsensus ? '共识 · ' : (isUnstated ? '未表明 · ' : '模块 · ')) + ev.name + ' · ' + vw.name,
+    groupHtml +
+    '<label class="lb">立场</label><div class="stance-pick">' +
+      '<label><input type="radio" name="fStance" value="pro"' + (isCon ? '' : ' checked') + '> 正方（原底色）</label>' +
+      '<label><input type="radio" name="fStance" value="con"' + (isCon ? ' checked' : '') + '> 反方（暗红底色）</label></div>' +
+    '<label class="lb">正文</label><textarea id="fModText" class="in" rows="4">' + esc(mod.text) + '</textarea>' +
+    moveHtml +
+    moduleLinksHtml(mod),
+    {
+      onOk: () => {
+        const text = document.getElementById('fModText').value.trim();
+        if (!text) {
+          state.modules = state.modules.filter((m) => m.id !== mod.id);
+        } else {
+          mod.text = text;
+          const gs = document.getElementById('fModGroup');
+          if (gs && gs.value && state.groups.some((g) => g.id === gs.value && g.eventId === mod.eventId && g.viewId === mod.viewId)) {
+            mod.groupId = gs.value;
+          }
+          const stEl = document.querySelector('input[name="fStance"]:checked');
+          mod.stance = stEl && stEl.value === 'con' ? 'con' : 'pro';
+        }
+        save(); renderAll(); applyView(); closeModal();
+      },
+      onDel: () => {
+        state.modules = state.modules.filter((m) => m.id !== mod.id);
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+
+  mBody.querySelectorAll('[data-mod-move]').forEach((b) => {
+    b.addEventListener('click', () => {
+      syncModuleForm(mod);
+      if (moveModule(mod, Number(b.dataset.modMove))) { save(); renderAll(); applyView(); }
+      openModuleEditor(mod.id);
+    });
+  });
+
+  const add = document.getElementById('fLinkAdd');
+  if (add) add.addEventListener('click', () => {
+    const to = document.getElementById('fLinkTo').value;
+    const label = document.getElementById('fLinkLabel').value.trim();
+    if (!to || to === mod.id) return;
+    syncModuleForm(mod);
+    const existed = state.links.find((l) => l.from === mod.id && l.to === to);
+    if (existed) existed.label = label;
+    else state.links.push({ from: mod.id, to, label });
+    save(); renderAll(); applyView(); openModuleEditor(mod.id);
+  });
+  mBody.querySelectorAll('[data-del-link]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.links = state.links.filter((l) => !(l.from === mod.id && l.to === b.dataset.delLink));
+      save(); renderAll(); applyView(); openModuleEditor(mod.id);
+    });
+  });
+}
+
+function openModuleList() {
+  const evOrder = new Map(state.events.map((e, i) => [e.id, i]));
+  const vwOrder = new Map(state.views.map((v, i) => [v.id, i]));
+  const rows = state.modules.map((m) => {
+    const ev = state.events.find((e) => e.id === m.eventId) || { name: '?' };
+    const vw = state.views.find((v) => v.id === m.viewId) || { name: '?' };
+    const gg = m.kind === 'consensus' ? { name: '共识' } : (m.kind === 'unstated' ? { name: '未表明' } : (groupOf(m) || { name: '?' }));
+    const go = m.kind === 'consensus' ? -2 : (m.kind === 'unstated' ? -1 : state.groups.findIndex((g) => g.id === m.groupId));
+    return {
+      m, ev, vw, gg,
+      eo: evOrder.has(m.eventId) ? evOrder.get(m.eventId) : 999,
+      vo: vwOrder.has(m.viewId) ? vwOrder.get(m.viewId) : 999,
+      go: go < 0 ? 999 : go,
+    };
+  });
+  rows.sort((a, b) => a.eo - b.eo || a.vo - b.vo || a.go - b.go || state.modules.indexOf(a.m) - state.modules.indexOf(b.m));
+
+  showModal('模块列表',
+    '<p class="tip">共 ' + rows.length + ' 个模块，点一条跳过去编辑。</p>' +
+    '<input class="in" id="fSearch" placeholder="搜索正文 / 事件 / 视角…">' +
+    '<div class="evlist" id="modList"></div>',
+    { noOk: true, cancelText: '关闭' });
+
+  const listEl = document.getElementById('modList');
+  const searchEl = document.getElementById('fSearch');
+  const build = () => {
+    const q = searchEl.value.trim().toLowerCase();
+    listEl.innerHTML = '';
+    rows.filter((r) => !q || (r.m.text + ' ' + r.ev.name + ' ' + r.vw.name + ' ' + r.gg.name).toLowerCase().includes(q)).forEach((r) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'evrow';
+      b.innerHTML = '<span>' + esc(r.ev.name) + ' · ' + esc(r.vw.name) + ' · ' + esc(r.gg.name) + '</span>' +
+        '<span class="em">' + (r.m.stance === 'con' ? '反方 · ' : '') + esc(String(r.m.text).replace(/\s+/g, ' ').slice(0, 70)) + '</span>';
+      b.addEventListener('click', () => {
+        closeModal();
+        const rect = LAYOUT && LAYOUT.rects.get(r.m.id);
+        if (rect) centerOn(rect.x + rect.w / 2, rect.y + rect.h / 2, Math.max(view.s, 0.9));
+        openModuleEditor(r.m.id);
+      });
+      listEl.appendChild(b);
+    });
+    if (!listEl.children.length) listEl.innerHTML = '<div class="tip">没有匹配的模块。</div>';
+  };
+  searchEl.addEventListener('input', build);
+  build();
+}
+
+/* =========================================================
+   存取与导出
+   ========================================================= */
+function pruneLinks() {
+  if (!state) return;
+  if (!Array.isArray(state.links)) { state.links = []; return; }
+  const ids = new Set((state.modules || []).map((m) => m.id));
+  state.links = state.links.filter((l) => l && ids.has(l.from) && ids.has(l.to) && l.from !== l.to);
+}
+
+function save() {
+  pruneLinks();
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 忽略 */ }
+}
+
+function loadData() {
+  try {
+    if (typeof window !== 'undefined' && window.__VB_DATA__) return normalize(window.__VB_DATA__);
+  } catch (e) { /* 忽略 */ }
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return normalize(JSON.parse(raw));
+  } catch (e) { /* 忽略 */ }
+  return normalize(demoData());
+}
+
+function download(name, text, type) {
+  const blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+function exportJson() {
+  download('视角板数据-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(state, null, 2), 'application/json;charset=utf-8');
+  toast('已导出 JSON 数据');
+}
+
+function buildStandaloneHtml() {
+  const css = document.getElementById('app-style').textContent;
+  const js = document.getElementById('app-script').textContent;
+  const data = JSON.stringify(state).replace(/</g, '\\u003c');
+  const safeCss = css.replace(/<\/style/gi, '<\\/style');
+  const safeJs = js.replace(/<\/script/gi, '<\\/script');
+  return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">\n' +
+    '<title>视角板</title>\n<style id="app-style">' + safeCss + '</style>\n</head>\n<body>\n' +
+    INITIAL_BODY + '\n<script>window.__VB_DATA__=' + data + ';<\/script>\n' +
+    '<script id="app-script">' + safeJs + '<\/script>\n</body>\n</html>\n';
+}
+
+function exportHtml() {
+  download('视角板.html', buildStandaloneHtml(), 'text/html;charset=utf-8');
+  toast('已导出带数据的网页（可存 U 盘 / 传 GitHub Pages）');
+}
+
+let toastTimer = null;
+function toast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+/* =========================================================
+   启动
+   ========================================================= */
+function boot() {
+  stage = document.getElementById('stage');
+  world = document.getElementById('world');
+  axes = document.getElementById('axes');
+  cellsEl = document.getElementById('cells');
+  linklayer = document.getElementById('linklayer');
+  labelsEl = document.getElementById('labels');
+  modal = document.getElementById('modal');
+  mTitle = document.getElementById('mTitle');
+  mBody = document.getElementById('mBody');
+  mOk = document.getElementById('mOk');
+  mDel = document.getElementById('mDel');
+  mCancel = document.getElementById('mCancel');
+  mClose = document.getElementById('mClose');
+  toastEl = document.getElementById('toast');
+  fileIn = document.getElementById('fileIn');
+
+  {
+    const clone = document.body.cloneNode(true);
+    clone.querySelectorAll('script').forEach((s) => s.remove());
+    INITIAL_BODY = clone.innerHTML;
+  }
+
+  state = loadData();
+  renderAll();
+  bootInteraction();
+  fitWidthTop();
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'add-event') addEvent();
+    else if (act === 'add-view') addView();
+    else if (act === 'insert-event') openInsertEventModal();
+    else if (act === 'insert-view') openInsertViewModal();
+    else if (act === 'zoom-in') zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1.25);
+    else if (act === 'zoom-out') zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 0.8);
+    else if (act === 'fit') fitAll();
+    else if (act === 'modules') openModuleList();
+    else if (act === 'export-json') exportJson();
+    else if (act === 'import-json') fileIn.click();
+    else if (act === 'export-html') exportHtml();
+    else if (act === 'clear') {
+      if (!confirm('清空全部事件、视角、模块和关联？')) return;
+      state = { events: [], views: [], groups: [], modules: [], links: [] };
+      save(); renderAll(); fitWidthTop();
+    }
+  });
+
+  mOk.addEventListener('click', () => { if (modalCtx && modalCtx.onOk) modalCtx.onOk(); });
+  mDel.addEventListener('click', () => { if (modalCtx && modalCtx.onDel) modalCtx.onDel(); });
+  mCancel.addEventListener('click', closeModal);
+  mClose.addEventListener('click', closeModal);
+  modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+
+  fileIn.addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        state = normalize(JSON.parse(String(r.result)));
+        save(); renderAll(); fitWidthTop();
+        toast('已导入数据');
+      } catch (err) {
+        toast('这个 JSON 解析不了');
+      }
+    };
+    r.readAsText(f, 'utf-8');
+  });
+}
+
+if (typeof document !== 'undefined' && document.getElementById('stage')) boot();
+</script>
+</body>
+</html>
