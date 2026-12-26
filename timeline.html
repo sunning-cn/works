@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>时间线板</title>
+<style id="app-style">
+  :root{
+    --bg:#0e1218; --panel:#151b24; --line:#26303f; --text:#e6ecf4; --muted:#8b98ab;
+    --accent:#4da3ff; --danger:#ff6b6b;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; margin:0; }
+  body{ background:var(--bg); color:var(--text); font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; display:flex; flex-direction:column; overflow:hidden; }
+
+  /* 顶栏 */
+  .bar{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); z-index:5; }
+  .brand{ font-weight:700; font-size:15px; margin-right:4px; }
+  .btn{ appearance:none; border:1px solid #2f3b4d; background:#1a2230; color:var(--text); border-radius:8px; padding:6px 10px; font:inherit; font-size:12.5px; cursor:pointer; white-space:nowrap; }
+  .btn:hover{ background:#222c3d; border-color:#41526b; }
+  .btn.primary{ background:linear-gradient(180deg,#e8b451,#d99a2b); border-color:#b98421; color:#231a06; font-weight:700; }
+  .btn.danger{ color:#ffb3b3; border-color:#5a2f36; }
+  .sep{ width:1px; height:20px; background:var(--line); margin:0 4px; }
+
+  /* 画布 */
+  #stage{ position:relative; flex:1; overflow:hidden; touch-action:none; cursor:grab; background:#0b0f15; -webkit-user-select:none; user-select:none; }
+  #stage.grabbing{ cursor:grabbing; }
+  #world{ position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform; }
+  #axes{ position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
+  #axes text{ pointer-events:auto; cursor:pointer; user-select:none; }
+  #axes text:hover{ fill:var(--accent); }
+  #evs{ position:absolute; left:0; top:0; }
+
+  .ev{ position:absolute; width:0; height:0; }
+  .ev-dot{ position:absolute; left:-5px; top:-5px; width:10px; height:10px; border-radius:50%; border:2px solid var(--accent); background:#0e1218; cursor:pointer; }
+  .ev.major .ev-dot{ background:var(--accent); box-shadow:0 0 0 3px rgba(77,163,255,.25); }
+  .ev-text{ position:absolute; left:12px; top:-11px; width:200px; padding:3px 7px; border-radius:7px; border:1px solid var(--line); background:rgba(14,18,24,.92); color:var(--text); font-size:14px; line-height:1.4; word-break:break-word; cursor:pointer; }
+  .ev.major .ev-text{ border-color:rgba(77,163,255,.55); }
+  .ev-band{ position:absolute; top:0; width:4px; background:rgba(77,163,255,.22); border-radius:3px; cursor:pointer; }
+  .ev.span .ev-text{ border-color:rgba(77,163,255,.35); }
+  .btn.small{ padding:3px 8px; font-size:12px; border-radius:7px; }
+  .row2{ display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+  .row2 .in{ flex:1; min-width:0; }
+  .linkrow{ display:flex; justify-content:space-between; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; margin-bottom:4px; font-size:12.5px; }
+  .linkrow .lk{ color:#f0c05a; font-weight:600; }
+  .ev-names{ display:block; font-size:11.5px; color:var(--muted); margin-bottom:2px; }
+  .ev-chapters{ display:block; font-size:11.5px; color:#f0c05a; margin-bottom:2px; opacity:.85; }
+  .charpick{ display:flex; flex-wrap:wrap; gap:6px 14px; max-height:130px; overflow:auto; margin-bottom:8px; }
+  .charpick .ck{ margin-top:0; font-size:13px; }
+
+  .hint{ position:absolute; left:12px; bottom:10px; font-size:12px; color:#6e7d93; background:rgba(14,18,24,.7); padding:4px 8px; border-radius:6px; pointer-events:none; }
+
+  /* toast */
+  .toast{ position:fixed; left:50%; bottom:24px; transform:translate(-50%,10px); background:#232c3a; border:1px solid #3a465c; color:var(--text); padding:8px 14px; border-radius:10px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .18s ease, transform .18s ease; z-index:99; }
+  .toast.show{ opacity:1; transform:translate(-50%,0); }
+
+  /* modal */
+  .modal{ position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; z-index:60; padding:16px; }
+  .modal[hidden]{ display:none; }
+  .mcard{ width:min(460px,100%); background:var(--panel); border:1px solid #2f3b4d; border-radius:14px; box-shadow:0 30px 80px -20px rgba(0,0,0,.9); overflow:hidden; }
+  .mhead{ display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--line); font-weight:700; font-size:14px; gap:8px; }
+  .mhead .icon{ appearance:none; border:0; background:transparent; color:var(--muted); font-size:20px; line-height:1; cursor:pointer; padding:2px 6px; }
+  .mbody{ padding:14px; max-height:64vh; overflow:auto; }
+  .mbody .lb{ display:block; font-size:12px; color:var(--muted); margin:10px 0 5px; }
+  .mbody .lb:first-child{ margin-top:0; }
+  .in{ width:100%; background:#0f1520; border:1px solid #2a3546; border-radius:9px; color:var(--text); padding:8px 10px; font:inherit; font-size:13.5px; }
+  .in:focus{ outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(77,163,255,.15); }
+  textarea.in{ resize:vertical; min-height:96px; line-height:1.6; }
+  .ck{ display:flex; align-items:center; gap:8px; margin-top:12px; font-size:13px; color:#c7d3e4; cursor:pointer; }
+  .ck input{ accent-color:var(--accent); width:15px; height:15px; }
+  .mfoot{ display:flex; gap:8px; align-items:center; padding:12px 14px; border-top:1px solid var(--line); }
+  .grow{ flex:1; }
+  .tip{ font-size:12px; color:var(--muted); line-height:1.7; margin:0 0 8px; }
+  .evlist{ display:flex; flex-direction:column; gap:4px; margin-top:8px; }
+  .evrow{ text-align:left; appearance:none; border:1px solid var(--line); background:#0f1520; color:var(--text); border-radius:8px; padding:7px 9px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .evrow:hover{ border-color:var(--accent); }
+  .evrow .em{ color:var(--muted); font-size:11.5px; display:block; margin-top:2px; }
+  @media (max-width:720px){ .brand{ font-size:14px; } .btn{ padding:5px 8px; font-size:12px; } .hint{ display:none; } }
+</style>
+</head>
+<body>
+
+
+<header class="bar" id="bar">
+  <div class="brand">时间线板</div>
+  <button type="button" class="btn" data-act="add-time">＋ 时间节点</button>
+  <button type="button" class="btn" data-act="add-char">＋ 人物</button>
+  <button type="button" class="btn" data-act="batch-time">批量加时间</button>
+  <button type="button" class="btn" data-act="insert-time">插入时间</button>
+  <span class="sep"></span>
+  <button type="button" class="btn" data-act="zoom-in">＋</button>
+  <button type="button" class="btn" data-act="zoom-out">－</button>
+  <button type="button" class="btn" data-act="fit">适应窗口</button>
+  <button type="button" class="btn" data-act="mode" id="modeBtn">显示：自动</button>
+  <button type="button" class="btn" data-act="events">事件列表</button>
+  <span class="sep"></span>
+  <button type="button" class="btn" data-act="export-json">导出数据</button>
+  <button type="button" class="btn" data-act="import-json">导入数据</button>
+  <button type="button" class="btn primary" data-act="export-html">导出网页</button>
+  <button type="button" class="btn danger" data-act="clear">清空</button>
+  <input type="file" id="fileIn" accept=".json,application/json" hidden="">
+</header>
+
+<div id="stage">
+  <div id="world">
+    <svg id="axes" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="evs"></div>
+  </div>
+  <div class="hint">滚轮 / 双指缩放 · 左键或中键（滚轮键）拖动平移 · 点时间线或人物列写事件（参与人可多选）· 点事件可设“跨越到”与“关联” · 点左侧时间或顶部人物改名</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="modal" hidden="">
+  <div class="mcard">
+    <div class="mhead"><span id="mTitle">编辑</span><button type="button" class="icon" id="mClose" aria-label="关闭">×</button></div>
+    <div class="mbody" id="mBody"></div>
+    <div class="mfoot">
+      <button type="button" class="btn danger" id="mDel" hidden="">删除</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="mCancel">取消</button>
+      <button type="button" class="btn primary" id="mOk">保存</button>
+    </div>
+  </div>
+</div>
+
+
+<script>window.__TL_DATA__={"chars":[{"id":"cn9uexd","name":"常钰瑾"},{"id":"cnb181q","name":"周正则"},{"id":"cg1ze1k","name":"Михаил Викторович Васильев"},{"id":"cunq38d","name":"Анастасия Дмитриевна Орлова"},{"id":"cfn88iq","name":"岳秋渝"},{"id":"ck09xl2","name":"郑秉禾"},{"id":"c97hjwl","name":"关逸"},{"id":"crhd93s","name":"褚越"}],"times":[{"id":"t7z3lts","label":"2028-11-14","pos":1}],"events":[{"id":"t7z3lts|cn9uexd","timeId":"t7z3lts","endTimeId":"","chars":["cn9uexd","cnb181q","cg1ze1k","cunq38d"],"text":"俄罗斯天然气事件\n美国提出“未来地球2.0”","major":true,"chapters":["第一章"]}],"links":[]};</script>
+<script id="app-script">
+/* =========================================================
+   数据与工具
+   ========================================================= */
+const KEY = 'tlboard/v1';
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = (p) => p + Math.random().toString(36).slice(2, 8);
+
+function normalize(d) {
+  d = d && typeof d === 'object' ? d : {};
+  const chars = (Array.isArray(d.chars) ? d.chars : []).map((c, i) => {
+    if (typeof c === 'string') return { id: uid('c'), name: String(c) };
+    return { id: String((c && c.id) || uid('c')), name: String((c && c.name) || '人物') };
+  });
+  const times = (Array.isArray(d.times) ? d.times : []).map((t, i) => {
+    if (typeof t === 'string') return { id: uid('t'), label: String(t), pos: i };
+    const pos = Number(t && t.pos);
+    return { id: String((t && t.id) || uid('t')), label: String((t && t.label) || '时间'), pos: isFinite(pos) ? pos : i };
+  });
+  const timeIds = new Set(times.map((t) => t.id));
+  const charIds = new Set(chars.map((c) => c.id));
+  const events = [];
+  const pushEvent = (e) => {
+    if (!e) return;
+    const timeId = String(e.timeId || '');
+    if (!timeIds.has(timeId)) return;
+    let ids = Array.isArray(e.chars) ? e.chars : (e.charId ? [e.charId] : []);
+    ids = [...new Set(ids.map(String).filter((x) => charIds.has(x)))];
+    if (!ids.length) return;
+    const text = String(e.text || '');
+    const major = !!e.major;
+    if (!text && !major) return;
+    const endRaw = String(e.endTimeId || '');
+    const endTimeId = (endRaw && endRaw !== timeId && timeIds.has(endRaw)) ? endRaw : '';
+    let chapters = [];
+    if (Array.isArray(e.chapters)) chapters = e.chapters;
+    else if (typeof e.chapters === 'string') chapters = e.chapters.split(/[、,，;；/|\n]+/);
+    chapters = [...new Set(chapters.map((x) => String(x).trim()).filter(Boolean))];
+    events.push({ id: String(e.id || uid('e')), timeId, endTimeId, chars: ids, text, major, chapters });
+  };
+  if (Array.isArray(d.events)) d.events.forEach(pushEvent);
+  else if (d.events && typeof d.events === 'object') {
+    /* 旧格式：{ "时间id|人物id": {text, major} } → 自动迁移 */
+    for (const k in d.events) {
+      const e = d.events[k];
+      const parts = String(k).split('|');
+      if (parts.length === 2) pushEvent({ id: k, timeId: parts[0], chars: [parts[1]], text: e && e.text, major: e && e.major });
+    }
+  }
+  const evIds = new Set(events.map((e) => e.id));
+  const links = [];
+  const seen = new Set();
+  if (Array.isArray(d.links)) {
+    d.links.forEach((l) => {
+      if (!l) return;
+      const from = String(l.from || ''), to = String(l.to || '');
+      if (!evIds.has(from) || !evIds.has(to) || from === to) return;
+      const key = from + '>' + to;
+      if (seen.has(key)) return;
+      seen.add(key);
+      links.push({ from, to, label: String(l.label || '') });
+    });
+  }
+  return { chars, times, events, links };
+}
+
+function demoData() {
+  return {
+    chars: [
+      { id: 'c1', name: '人物 A' },
+      { id: 'c2', name: '人物 B' },
+      { id: 'c3', name: '人物 C' },
+      { id: 'c4', name: '人物 D' },
+    ],
+    times: [
+      { id: 't1', label: '时间点 1', pos: 0 },
+      { id: 't2', label: '时间点 2', pos: 1.5 },
+      { id: 't3', label: '时间点 3', pos: 2 },
+      { id: 't4', label: '时间点 4', pos: 4 },
+    ],
+    events: [
+      { id: 'e1', timeId: 't1', chars: ['c1', 'c3'], text: '示例：A 和 C 共同参与（B 不参与，弧线会跨过 B）。', major: true, chapters: ['第 3 章', '第 4 章'] },
+      { id: 'e2', timeId: 't2', chars: ['c2'], text: '示例：B 在这个时间发生了一件事。', major: false, chapters: ['第 5 章'] },
+      { id: 'e3', timeId: 't3', chars: ['c1', 'c2', 'c4'], text: '三人一起，但间隔中有别人时，弧线一跳一跳连过去。', major: false, chapters: [] },
+      { id: 'e4', timeId: 't1', endTimeId: 't4', chars: ['c2'], text: '跨度事件：B 从时间点 1 一直持续到时间点 4。', major: false, chapters: ['第 6 章'] },
+    ],
+    links: [
+      { from: 'e1', to: 'e2', label: '导致' },
+    ],
+  };
+}
+
+/* =========================================================
+   状态与几何
+   ========================================================= */
+let state = null;
+let M = null;                                   /* 当前度量 */
+let view = { x: 0, y: 0, s: 1 };
+let mode = 'auto';                              /* auto | all | major */
+let modalCtx = null;
+let suppressClick = false;
+
+const COL_W = 220;   /* 人物列间距（等距） */
+const X0 = 260;      /* 第一个人物的 x */
+const Y0 = 90;       /* 第一个时间节点的 y */
+const UNIT = 100;    /* 时间位置 1 = 100 世界像素（间距可任意） */
+const PAD_R = 220;
+const PAD_B = 160;
+const AXIS_OFF = 75; /* 时间轴在 X0 左边多远 */
+const MIN_S = 0.002;
+const MAX_S = 3;
+
+function metrics() {
+  const times = state.times;
+  let minPos = 0, maxPos = 1;
+  if (times.length) {
+    minPos = Math.min(...times.map((t) => t.pos));
+    maxPos = Math.max(...times.map((t) => t.pos));
+  }
+  return {
+    minPos,
+    worldW: Math.max(700, X0 + Math.max(0, state.chars.length - 1) * COL_W + PAD_R),
+    worldH: Y0 + (maxPos - minPos) * UNIT + PAD_B,
+  };
+}
+
+const xOfChar = (i) => X0 + i * COL_W;
+const yOfTime = (t, m) => Y0 + (t.pos - m.minPos) * UNIT;
+
+function sortTimes() {
+  state.times.sort((a, b) => a.pos - b.pos || (a.label > b.label ? 1 : -1));
+}
+
+/* =========================================================
+   DOM 引用（boot 里赋值）
+   ========================================================= */
+let stage, world, axes, evs, modal, mTitle, mBody, mOk, mDel, mCancel, mClose, toastEl, modeBtn, fileIn;
+let INITIAL_BODY = '';
+
+/* =========================================================
+   渲染
+   ========================================================= */
+function renderAll() {
+  M = metrics();
+  world.style.width = M.worldW + 'px';
+  world.style.height = M.worldH + 'px';
+  axes.setAttribute('width', M.worldW);
+  axes.setAttribute('height', M.worldH);
+  axes.setAttribute('viewBox', '0 0 ' + M.worldW + ' ' + M.worldH);
+
+  const axisX = X0 - AXIS_OFF;
+  const chartR = M.worldW - 24;
+  const line = 'vector-effect="non-scaling-stroke"';
+  let s = '';
+
+  /* 关联线箭头 */
+  s += '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="rgba(240,190,90,.9)"/></marker></defs>';
+
+  /* 人物列竖线（等距） */
+  state.chars.forEach((c, i) => {
+    const x = xOfChar(i);
+    s += '<line x1="' + x + '" y1="50" x2="' + x + '" y2="' + (M.worldH - 40) + '" stroke="rgba(255,255,255,.07)" stroke-width="1" ' + line + '/>';
+  });
+
+  /* 时间横线：从时间轴一直延伸到图表右端，与人物列相交 */
+  state.times.forEach((t) => {
+    const y = yOfTime(t, M);
+    s += '<line x1="' + axisX + '" y1="' + y + '" x2="' + chartR + '" y2="' + y + '" stroke="rgba(255,255,255,.14)" stroke-width="1" ' + line + '/>';
+  });
+
+  /* 跨人物事件的连接弧线（后面由 renderEvents 填充） */
+  s += '<g id="arcs"></g>';
+
+  /* 两条正交轴 */
+  s += '<line x1="' + axisX + '" y1="40" x2="' + axisX + '" y2="' + (M.worldH - 40) + '" stroke="#3b4a61" stroke-width="2" ' + line + '/>';
+  s += '<line x1="' + axisX + '" y1="50" x2="' + chartR + '" y2="50" stroke="#3b4a61" stroke-width="2" ' + line + '/>';
+
+  /* 时间刻度与标签 */
+  state.times.forEach((t) => {
+    const y = yOfTime(t, M);
+    s += '<line x1="' + (axisX - 7) + '" y1="' + y + '" x2="' + axisX + '" y2="' + y + '" stroke="#3b4a61" stroke-width="1.5" ' + line + '/>';
+    s += '<text class="tlabel" data-time="' + esc(t.id) + '" x="' + (axisX - 12) + '" y="' + (y + 4) + '" text-anchor="end" font-size="13" fill="#a8b8cc">' + esc(t.label) + '</text>';
+  });
+
+  /* 人物标签（顶部横轴） */
+  state.chars.forEach((c, i) => {
+    s += '<text class="clabel" data-char="' + esc(c.id) + '" x="' + xOfChar(i) + '" y="36" text-anchor="middle" font-size="15" font-weight="600" fill="#d6e4f7">' + esc(c.name) + '</text>';
+  });
+
+  axes.innerHTML = s;
+  layoutCharLabels();
+  renderEvents();
+  updateLOD();
+}
+
+/* 顶部人物名：太长的名字在两行之间上下交错，避免相邻列压在一起 */
+function layoutCharLabels() {
+  const labels = [...axes.querySelectorAll('.clabel')];
+  if (!labels.length) return;
+  labels.forEach((el) => {
+    try { el.dataset.w = String(el.getComputedTextLength()); }
+    catch (e) { el.dataset.w = String((el.textContent || '').length * 14); }
+  });
+  const BASE_Y = 36, UP_Y = 16, GAP = 6;
+  const lastRight = [-1e9, -1e9];
+  labels.forEach((el) => {
+    const x = Number(el.getAttribute('x')) || 0;
+    const half = (Number(el.dataset.w) || 0) / 2;
+    const left = x - half, right = x + half;
+    let row = 0;
+    if (left < lastRight[0] + GAP) {
+      row = 1;
+      if (left < lastRight[1] + GAP) {
+        /* 两行都放不下（名字长到超过两列）：选需要让位更少的那行 */
+        row = (lastRight[0] <= lastRight[1]) ? 0 : 1;
+      }
+    }
+    lastRight[row] = Math.max(lastRight[row], right);
+    el.setAttribute('y', String(row === 0 ? BASE_Y : UP_Y));
+    el.dataset.row = String(row);
+  });
+}
+
+function renderEvents() {
+  evs.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  const tMap = new Map(state.times.map((t) => [t.id, t]));
+  const cIndex = new Map(state.chars.map((c, i) => [c.id, i]));
+
+  /* 同一时间有多个事件时，文字框上下错开，避免叠在一起 */
+  const byTime = new Map();
+  state.events.forEach((e) => {
+    if (!byTime.has(e.timeId)) byTime.set(e.timeId, []);
+    byTime.get(e.timeId).push(e);
+  });
+
+  let arcs = '';
+  const anchors = new Map();
+
+  state.events.forEach((e) => {
+    const t1 = tMap.get(e.timeId);
+    if (!t1 || (!e.text && !e.major)) return;
+    const idxs = [...new Set(e.chars.map((c) => cIndex.get(c)).filter((x) => x !== undefined))].sort((a, b) => a - b);
+    if (!idxs.length) return;
+
+    const y1 = yOfTime(t1, M);
+    let y2 = y1;
+    if (e.endTimeId) {
+      const t2 = tMap.get(e.endTimeId);
+      if (t2) y2 = yOfTime(t2, M);
+    }
+    const yTop = Math.min(y1, y2), yBot = Math.max(y1, y2);
+    const isSpan = yBot > yTop + 1;
+    const yMid = (yTop + yBot) / 2;
+    const xLeft = xOfChar(idxs[0]);
+    anchors.set(e.id, { x: xLeft, y: y1 });
+
+    /* 相邻参与人之间画拱形弧线：跨过中间没参与的人列，中间没有点。
+       跨时间事件在起点、终点各画一排。 */
+    const ys = isSpan ? [yTop, yBot] : [y1];
+    ys.forEach((yy) => {
+      for (let k = 1; k < idxs.length; k++) {
+        const xa = xOfChar(idxs[k - 1]), xb = xOfChar(idxs[k]);
+        const h = Math.min(120, 22 + (xb - xa) * 0.12);
+        arcs += '<path class="arc" data-ev="' + esc(e.id) + '" d="M ' + xa + ' ' + yy + ' Q ' + ((xa + xb) / 2) + ' ' + (yy - h * 2) + ' ' + xb + ' ' + yy + '" fill="none" stroke="rgba(77,163,255,.55)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
+      }
+    });
+
+    const peers = byTime.get(e.timeId) || [e];
+    const k = peers.indexOf(e), n = peers.length;
+    const off = (k - (n - 1) / 2) * 38;
+
+    const el = document.createElement('div');
+    el.className = 'ev' + (e.major ? ' major' : '') + (isSpan ? ' span' : '');
+    el.dataset.id = e.id;
+    el.style.left = xLeft + 'px';
+    el.style.top = yTop + 'px';
+
+    /* 跨时间事件：每个参与人列上一条竖带 */
+    if (isSpan) {
+      idxs.forEach((ci) => {
+        const band = document.createElement('span');
+        band.className = 'ev-band';
+        band.style.left = (xOfChar(ci) - xLeft - 2) + 'px';
+        band.style.height = (yBot - yTop) + 'px';
+        el.appendChild(band);
+      });
+    }
+
+    /* 圆点：起点、终点各一排 */
+    ys.forEach((yy) => {
+      idxs.forEach((ci) => {
+        const dot = document.createElement('span');
+        dot.className = 'ev-dot';
+        dot.style.left = (xOfChar(ci) - xLeft - 5) + 'px';
+        dot.style.top = (yy - yTop - 5) + 'px';
+        el.appendChild(dot);
+      });
+    });
+
+    const txt = document.createElement('span');
+    txt.className = 'ev-text';
+    if (idxs.length > 1) {
+      const nm = document.createElement('span');
+      nm.className = 'ev-names';
+      nm.textContent = idxs.map((ci) => state.chars[ci].name).join(' · ');
+      txt.appendChild(nm);
+    }
+    if (e.chapters && e.chapters.length) {
+      const chTag = document.createElement('span');
+      chTag.className = 'ev-chapters';
+      chTag.textContent = e.chapters.join('、');
+      txt.appendChild(chTag);
+    }
+    const body = document.createElement('span');
+    body.textContent = e.text || '';
+    txt.appendChild(body);
+    txt.style.top = ((y1 - yTop) - 11 + off) + 'px';
+    el.appendChild(txt);
+    frag.appendChild(el);
+  });
+
+  evs.appendChild(frag);
+
+  /* 事件之间的关联线（金色箭头 + 关系词） */
+  let links = '';
+  (state.links || []).forEach((l) => {
+    const a = anchors.get(l.from), b = anchors.get(l.to);
+    if (!a || !b) return;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const nx = -dy / dist, ny = dx / dist;
+    const curve = Math.min(90, 26 + dist * 0.08);
+    const cx = mx + nx * curve, cy = my + ny * curve;
+    const tx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
+    const ty = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
+    links += '<g class="link" data-from="' + esc(l.from) + '" data-to="' + esc(l.to) + '">' +
+      '<path d="M ' + a.x + ' ' + a.y + ' Q ' + cx + ' ' + cy + ' ' + b.x + ' ' + b.y + '" fill="none" stroke="rgba(240,190,90,.85)" stroke-width="1.6" marker-end="url(#arrow)" vector-effect="non-scaling-stroke"/>' +
+      (l.label ? '<text class="link-label" x="' + tx + '" y="' + (ty - 6) + '" text-anchor="middle" font-size="12" fill="#f0c05a" stroke="#0b0f15" stroke-width="3" paint-order="stroke">' + esc(l.label) + '</text>' : '') +
+      '</g>';
+  });
+
+  const g = axes.querySelector('#arcs');
+  if (g) g.innerHTML = arcs + links;
+}
+
+function updateLOD() {
+  if (!M) return;
+  const sc = view.s;
+  const low = sc < 0.55;
+  const showAll = mode === 'all' || (mode === 'auto' && !low);
+
+  /* 时间标签：屏幕上挤在一起的就藏掉 */
+  let lastY = -1e9;
+  const need = Math.max(16, 15 * sc);
+  axes.querySelectorAll('.tlabel').forEach((el) => {
+    const t = state.times.find((x) => x.id === el.dataset.time);
+    if (!t) { el.style.display = 'none'; return; }
+    const sy = yOfTime(t, M) * sc + view.y;
+    if (sy - lastY >= need) {
+      el.style.display = '';
+      lastY = sy;
+      el.setAttribute('font-size', String(low ? Math.round(13 / sc) : 13));
+    } else {
+      el.style.display = 'none';
+    }
+  });
+
+  /* 人物标签：缩得太小时按屏幕字号显示，列太窄就藏；名字比列距长时按列宽收字号，避免压到邻居 */
+  const colPx = COL_W * sc;
+  axes.querySelectorAll('.clabel').forEach((el) => {
+    if (colPx < 30) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    let fs = 15;
+    if (low) {
+      fs = Math.min(15 / sc, COL_W * 0.9);
+      const w15 = Number(el.dataset.w) || 0;
+      if (w15 > 0) fs = Math.min(fs, 15 * (COL_W * 0.95) / w15);
+    }
+    el.setAttribute('font-size', String(Math.max(4, Math.round(fs))));
+  });
+
+  /* 事件文字：缩小时只留主要事件，并保持屏幕可读字号 */
+  const evMap = new Map(state.events.map((e) => [e.id, e]));
+  const shown = new Map();
+  evs.querySelectorAll('.ev').forEach((el) => {
+    const e = evMap.get(el.dataset.id) || {};
+    let show;
+    if (mode === 'all') show = true;
+    else if (mode === 'major') show = !!e.major;
+    else show = showAll ? true : !!e.major;
+    el.style.display = show ? '' : 'none';
+    shown.set(el.dataset.id, show);
+    const txt = el.querySelector('.ev-text');
+    if (!txt) return;
+    if (show && low && mode !== 'all') {
+      txt.style.fontSize = Math.round(13 / sc) + 'px';
+      txt.style.width = Math.round(220 / sc) + 'px';
+    } else {
+      txt.style.fontSize = '';
+      txt.style.width = '';
+    }
+  });
+
+  /* 弧线跟着事件一起显隐 */
+  axes.querySelectorAll('.arc').forEach((el) => {
+    el.style.display = shown.get(el.dataset.ev) ? '' : 'none';
+  });
+
+  /* 关联线：两端事件都显示时才显示 */
+  axes.querySelectorAll('.link').forEach((el) => {
+    el.style.display = (shown.get(el.dataset.from) && shown.get(el.dataset.to)) ? '' : 'none';
+  });
+}
+
+function applyView() {
+  world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')';
+  updateLOD();
+}
+
+function fitAll() {
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const s = Math.min(sw / M.worldW, sh / M.worldH, 1.2);
+  view.s = Math.max(MIN_S, s);
+  view.x = (sw - M.worldW * view.s) / 2;
+  view.y = Math.max(0, (sh - M.worldH * view.s) / 2);
+  applyView();
+}
+
+function fitWidthTop() {
+  const sw = stage.clientWidth;
+  view.s = Math.min(1.2, Math.max(MIN_S, sw / M.worldW));
+  view.x = (sw - M.worldW * view.s) / 2;
+  view.y = 0;
+  applyView();
+}
+
+function centerOn(wx, wy, minScale) {
+  view.s = Math.max(view.s, minScale || 0.8);
+  view.x = stage.clientWidth / 2 - wx * view.s;
+  view.y = stage.clientHeight / 2 - wy * view.s;
+  applyView();
+}
+
+function zoomAt(px, py, factor) {
+  const wx = (px - view.x) / view.s;
+  const wy = (py - view.y) / view.s;
+  let ns = view.s * factor;
+  ns = Math.min(MAX_S, Math.max(MIN_S, ns));
+  view.x = px - wx * ns;
+  view.y = py - wy * ns;
+  view.s = ns;
+  applyView();
+}
+
+/* =========================================================
+   交互：缩放 / 平移 / 点击
+   ========================================================= */
+function stageLocal(cx, cy) {
+  const r = stage.getBoundingClientRect();
+  return { x: cx - r.left, y: cy - r.top };
+}
+
+function bootInteraction() {
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const p = stageLocal(e.clientX, e.clientY);
+    zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+
+  /* 中键（滚轮键）也用来拖动平移；同时屏蔽浏览器自带的“中键自动滚动” */
+  stage.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault();
+  });
+
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+    if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      pinch = null;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      drag = null;
+    }
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 1 && drag) {
+      const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly;
+      drag.lx = e.clientX; drag.ly = e.clientY;
+      if (!drag.moved && Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) > 5) {
+        drag.moved = true;
+        try { stage.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+        stage.classList.add('grabbing');
+      }
+      if (drag.moved) { view.x += dx; view.y += dy; applyView(); suppressClick = true; }
+    } else if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const p = stageLocal(mx, my);
+      zoomAt(p.x, p.y, d / pinch.dist);
+      view.x += mx - pinch.mx;
+      view.y += my - pinch.my;
+      applyView();
+      pinch = { dist: d, mx, my };
+      suppressClick = true;
+    }
+  });
+
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) {
+      if (drag && drag.moved) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 80);
+      }
+      drag = null;
+      stage.classList.remove('grabbing');
+    } else if (pointers.size === 1) {
+      const p = [...pointers.values()][0];
+      drag = { sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: true };
+    }
+  };
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
+
+  stage.addEventListener('click', (e) => {
+    if (suppressClick) return;
+
+    const tEl = e.target.closest && e.target.closest('text[data-time]');
+    if (tEl) { openTimeEditor(tEl.dataset.time); return; }
+    const cEl = e.target.closest && e.target.closest('text[data-char]');
+    if (cEl) { openCharEditor(cEl.dataset.char); return; }
+    const evEl = e.target.closest && e.target.closest('.ev');
+    if (evEl) { openEventEditor(evEl.dataset.id); return; }
+
+    if (!state.times.length || !state.chars.length) { toast('先添加时间节点和人物'); return; }
+    const p = stageLocal(e.clientX, e.clientY);
+    const wx = (p.x - view.x) / view.s;
+    const wy = (p.y - view.y) / view.s;
+
+    let best = -1, bestD = 1e9;
+    state.times.forEach((t, i) => {
+      const d = Math.abs(yOfTime(t, M) - wy);
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    if (best < 0 || bestD * view.s > 30) return;
+
+    const ci = Math.round((wx - X0) / COL_W);
+    if (ci < 0 || ci >= state.chars.length) return;
+    const tid = state.times[best].id;
+    const cid = state.chars[ci].id;
+    const listAt = state.events.filter((ev) => ev.chars.indexOf(cid) >= 0 && (ev.timeId === tid || ev.endTimeId === tid));
+    if (listAt.length === 1) openEventEditor(listAt[0].id);
+    else if (listAt.length > 1) openEventChooser(tid, cid, listAt);
+    else openNewEvent(tid, cid);
+  });
+}
+
+/* =========================================================
+   弹窗与编辑
+   ========================================================= */
+function showModal(title, bodyHtml, opts) {
+  opts = opts || {};
+  mTitle.textContent = title;
+  mBody.innerHTML = bodyHtml;
+  mOk.hidden = !!opts.noOk;
+  mOk.textContent = opts.okText || '保存';
+  mDel.hidden = !opts.onDel;
+  mCancel.textContent = opts.cancelText || '取消';
+  modalCtx = opts;
+  modal.hidden = false;
+  const f = mBody.querySelector('textarea, input');
+  if (f) setTimeout(() => { try { f.focus(); } catch (e) { /* 忽略 */ } }, 30);
+}
+
+function closeModal() { modal.hidden = true; modalCtx = null; }
+
+function timeOptions(sel) {
+  return state.times.map((t) => '<option value="' + esc(t.id) + '"' + (t.id === sel ? ' selected' : '') + '>' + esc(t.label) + '</option>').join('');
+}
+
+function parseChapters(s) {
+  return [...new Set(String(s || '').split(/[、,，;；/|\n]+/).map((x) => x.trim()).filter(Boolean))];
+}
+
+function shortEvent(e) {
+  const t = state.times.find((x) => x.id === e.timeId);
+  const names = e.chars.map((id) => ((state.chars.find((c) => c.id === id) || {}).name || '')).filter(Boolean).join('、');
+  return (t ? t.label : '?') + ' · ' + names + ' · ' + String(e.text || '（主要事件）').replace(/\s+/g, ' ').slice(0, 22);
+}
+
+function linkManageHtml(ev) {
+  const rows = (state.links || []).filter((l) => l.from === ev.id).map((l) => {
+    const tgt = state.events.find((x) => x.id === l.to);
+    return '<div class="linkrow"><span>→ ' + esc(tgt ? shortEvent(tgt) : '（已删除）') +
+      (l.label ? ' <b class="lk">[' + esc(l.label) + ']</b>' : '') +
+      '</span><button type="button" class="btn small" data-del-link="' + esc(l.to) + '">删除</button></div>';
+  }).join('');
+  const others = state.events.filter((x) => x.id !== ev.id);
+  const opts = others.map((x) => '<option value="' + esc(x.id) + '">' + esc(shortEvent(x)) + '</option>').join('');
+  return '<div class="lb">关联事件（从本事件指向，用金色箭头显示）</div>' +
+    (rows || '<div class="tip">暂无关联</div>') +
+    (others.length ? '<div class="row2"><select id="fLinkTo" class="in">' + opts + '</select>' +
+      '<input id="fLinkLabel" class="in" placeholder="关系词（导致/回应/铺垫…）">' +
+      '<button type="button" class="btn small" id="fLinkAdd">＋ 关联</button></div>' : '');
+}
+
+/* 把弹窗里当前填的内容先写回事件（用于点击“关联”时，避免未保存内容丢失） */
+function syncEventFromForm(ev) {
+  const startId = document.getElementById('fTStart').value;
+  const endId = document.getElementById('fTEnd').value;
+  const arr = [...document.querySelectorAll('.fChar:checked')].map((x) => x.value);
+  if (startId) ev.timeId = startId;
+  ev.endTimeId = (endId && endId !== ev.timeId) ? endId : '';
+  if (arr.length) ev.chars = arr;
+  ev.text = document.getElementById('fEvText').value.trim();
+  ev.major = document.getElementById('fEvMajor').checked;
+  const chEl = document.getElementById('fEvChapters');
+  if (chEl) ev.chapters = parseChapters(chEl.value);
+}
+
+function openEventEditor(id) {
+  const ev = state.events.find((x) => x.id === id);
+  if (!ev) return;
+  const t = state.times.find((x) => x.id === ev.timeId) || { label: '?' };
+  const cks = state.chars.map((c) => '<label class="ck"><input type="checkbox" class="fChar" value="' + esc(c.id) + '"' + (ev.chars.indexOf(c.id) >= 0 ? ' checked' : '') + '> ' + esc(c.name) + '</label>').join('');
+  showModal('事件 · ' + t.label,
+    '<div class="lb">参与人（可多选，不必相邻）</div><div class="charpick">' + cks + '</div>' +
+    '<div class="lb">起点 / 跨越到（选“不跨时间”就是单点事件）</div>' +
+    '<div class="row2"><select id="fTStart" class="in">' + timeOptions(ev.timeId) + '</select>' +
+    '<select id="fTEnd" class="in"><option value="">（不跨时间）</option>' + timeOptions(ev.endTimeId || '') + '</select></div>' +
+    '<label class="lb">事件文字</label>' +
+    '<textarea id="fEvText" class="in" rows="4" placeholder="这一时刻发生了什么？">' + esc(ev.text || '') + '</textarea>' +
+    '<label class="lb">发展章节（哪一章或几章在写这件事；可用顿号、逗号分隔多个）</label>' +
+    '<input id="fEvChapters" class="in" value="' + esc((ev.chapters || []).join('、')) + '" placeholder="例如：第 3 章、第 4 章">' +
+    '<label class="ck"><input type="checkbox" id="fEvMajor"' + (ev.major ? ' checked' : '') + '> 主要事件（缩小时也显示）</label>' +
+    linkManageHtml(ev),
+    {
+      onOk: () => {
+        const arr = [...document.querySelectorAll('.fChar:checked')].map((x) => x.value);
+        if (!arr.length) { toast('至少选一个参与人'); return; }
+        const startId = document.getElementById('fTStart').value;
+        const endId = document.getElementById('fTEnd').value;
+        if (startId) ev.timeId = startId;
+        ev.endTimeId = (endId && endId !== ev.timeId) ? endId : '';
+        ev.chars = arr;
+        ev.text = document.getElementById('fEvText').value.trim();
+        ev.chapters = parseChapters(document.getElementById('fEvChapters').value);
+        ev.major = document.getElementById('fEvMajor').checked;
+        if (!ev.text && !ev.major) state.events = state.events.filter((x) => x.id !== ev.id);
+        save(); renderAll(); closeModal();
+      },
+      onDel: () => { state.events = state.events.filter((x) => x.id !== ev.id); save(); renderAll(); closeModal(); },
+    });
+
+  const add = document.getElementById('fLinkAdd');
+  if (add) add.addEventListener('click', () => {
+    const to = document.getElementById('fLinkTo').value;
+    const label = document.getElementById('fLinkLabel').value.trim();
+    if (!to || to === ev.id) return;
+    syncEventFromForm(ev);
+    const existed = (state.links || []).find((l) => l.from === ev.id && l.to === to);
+    if (existed) existed.label = label;
+    else state.links.push({ from: ev.id, to, label });
+    save(); renderAll(); openEventEditor(ev.id);
+  });
+  mBody.querySelectorAll('[data-del-link]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.links = state.links.filter((l) => !(l.from === ev.id && l.to === b.dataset.delLink));
+      save(); renderAll(); openEventEditor(ev.id);
+    });
+  });
+}
+
+function openNewEvent(tid, cid) {
+  const t = state.times.find((x) => x.id === tid);
+  if (!t) return;
+  const id = uid('e');
+  const cks = state.chars.map((c) => '<label class="ck"><input type="checkbox" class="fChar" value="' + esc(c.id) + '"' + (c.id === cid ? ' checked' : '') + '> ' + esc(c.name) + '</label>').join('');
+  showModal('新事件 · ' + t.label,
+    '<div class="lb">参与人（可多选，不必相邻）</div><div class="charpick">' + cks + '</div>' +
+    '<div class="lb">起点 / 跨越到（选“不跨时间”就是单点事件）</div>' +
+    '<div class="row2"><select id="fTStart" class="in">' + timeOptions(tid) + '</select>' +
+    '<select id="fTEnd" class="in"><option value="">（不跨时间）</option>' + timeOptions('') + '</select></div>' +
+    '<label class="lb">事件文字</label>' +
+    '<textarea id="fEvText" class="in" rows="4" placeholder="这一时刻发生了什么？"></textarea>' +
+    '<label class="lb">发展章节（哪一章或几章在写这件事；可用顿号、逗号分隔多个）</label>' +
+    '<input id="fEvChapters" class="in" placeholder="例如：第 3 章、第 4 章">' +
+    '<label class="ck"><input type="checkbox" id="fEvMajor"> 主要事件（缩小时也显示）</label>',
+    {
+      onOk: () => {
+        const arr = [...document.querySelectorAll('.fChar:checked')].map((x) => x.value);
+        if (!arr.length) { toast('至少选一个参与人'); return; }
+        const startId = document.getElementById('fTStart').value || tid;
+        const endId = document.getElementById('fTEnd').value;
+        const text = document.getElementById('fEvText').value.trim();
+        const chapters = parseChapters(document.getElementById('fEvChapters').value);
+        const major = document.getElementById('fEvMajor').checked;
+        if (!text && !major) { closeModal(); return; }
+        state.events.push({ id, timeId: startId, endTimeId: (endId && endId !== startId) ? endId : '', chars: arr, text, major, chapters });
+        save(); renderAll(); closeModal();
+      },
+    });
+}
+
+function openEventChooser(tid, cid, list) {
+  const rows = list.map((e) => '<button type="button" class="evrow" data-evid="' + esc(e.id) + '">' +
+    '<span>' + esc(e.text || '（主要事件）') + '</span>' +
+    '<span class="em">' + esc(e.chars.map((id) => (state.chars.find((c) => c.id === id) || {}).name || '').filter(Boolean).join(' · ') + ((e.chapters && e.chapters.length) ? ' · 章：' + e.chapters.join('、') : '')) + '</span>' +
+    '</button>').join('');
+  showModal('这个位置有 ' + list.length + ' 个事件',
+    '<p class="tip">点一个编辑，或者新建一个。</p><div class="evlist">' + rows + '</div>',
+    { noOk: true, cancelText: '关闭' });
+  mBody.querySelectorAll('[data-evid]').forEach((b) => {
+    b.addEventListener('click', () => { const id = b.dataset.evid; closeModal(); openEventEditor(id); });
+  });
+  const newBtn = document.createElement('button');
+  newBtn.type = 'button';
+  newBtn.className = 'evrow';
+  newBtn.textContent = '＋ 新建一个事件（包含 ' + ((state.chars.find((c) => c.id === cid) || {}).name || '') + '）';
+  newBtn.addEventListener('click', () => { closeModal(); openNewEvent(tid, cid); });
+  const listEl = mBody.querySelector('.evlist');
+  if (listEl) listEl.appendChild(newBtn);
+}
+
+function openTimeEditor(id) {
+  const t = state.times.find((x) => x.id === id);
+  if (!t) return;
+  showModal('时间节点',
+    '<label class="lb">标签</label><input id="fTLabel" class="in" value="' + esc(t.label) + '">' +
+    '<label class="lb">位置（排序用的数字，可任意，间距 = 位置之差）</label><input id="fTPos" class="in" type="number" step="0.5" value="' + t.pos + '">' +
+    '<button type="button" class="btn small" id="btnInsertAfter" style="margin-top:10px">＋ 在它后面插入新的时间节点</button>',
+    {
+      onOk: () => {
+        const lab = document.getElementById('fTLabel').value.trim();
+        const pos = Number(document.getElementById('fTPos').value);
+        t.label = lab || '时间';
+        if (isFinite(pos)) t.pos = pos;
+        sortTimes(); save(); renderAll(); applyView(); closeModal();
+      },
+      onDel: () => {
+        state.times = state.times.filter((x) => x.id !== id);
+        state.events = state.events.filter((e) => e.timeId !== id);
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+
+  const insBtn = document.getElementById('btnInsertAfter');
+  if (insBtn) insBtn.addEventListener('click', () => {
+    const lab = document.getElementById('fTLabel').value.trim();
+    const pos = Number(document.getElementById('fTPos').value);
+    t.label = lab || '时间';
+    if (isFinite(pos)) t.pos = pos;
+    sortTimes(); save(); renderAll(); applyView();
+    closeModal();
+    openInsertModal(t.id);
+  });
+}
+
+function openCharEditor(id) {
+  const c = state.chars.find((x) => x.id === id);
+  if (!c) return;
+  showModal('人物',
+    '<label class="lb">名字</label><input id="fCName" class="in" value="' + esc(c.name) + '">',
+    {
+      onOk: () => {
+        c.name = document.getElementById('fCName').value.trim() || '人物';
+        save(); renderAll(); applyView(); closeModal();
+      },
+      onDel: () => {
+        state.chars = state.chars.filter((x) => x.id !== id);
+        state.events = state.events.map((e) => ({ ...e, chars: e.chars.filter((c) => c !== id) })).filter((e) => e.chars.length);
+        save(); renderAll(); applyView(); closeModal();
+      },
+    });
+}
+
+function addTime() {
+  const max = state.times.reduce((m, t) => Math.max(m, t.pos), 0);
+  const t = { id: uid('t'), label: '新时间 ' + (state.times.length + 1), pos: state.times.length ? max + 1 : 0 };
+  state.times.push(t); sortTimes(); save(); renderAll();
+  centerOn(X0, yOfTime(t, M), 0.8);
+  openTimeEditor(t.id);
+}
+
+function addChar() {
+  const c = { id: uid('c'), name: '新人物 ' + (state.chars.length + 1) };
+  state.chars.push(c); save(); renderAll();
+  centerOn(xOfChar(state.chars.length - 1), 100, 0.8);
+  openCharEditor(c.id);
+}
+
+function openBatchTime() {
+  showModal('批量添加时间节点',
+    '<p class="tip">每行一个：<b>标签 | 位置</b>。位置可以省略（自动接在最后面，每次 +1）。<br>位置是排序用的数字，间距随意，例如 0、0.5、3、10。</p>' +
+    '<textarea id="fBatch" class="in" rows="9" placeholder="1941 年 8 月 | 0&#10;1942 年 9 月 | 2&#10;1944 年 7 月 | 4.5"></textarea>',
+    {
+      onOk: () => {
+        const lines = document.getElementById('fBatch').value.split('\n');
+        let max = state.times.reduce((m, t) => Math.max(m, t.pos), 0);
+        let n = 0;
+        lines.forEach((line) => {
+          const s = line.trim();
+          if (!s) return;
+          const parts = s.split('|');
+          const label = (parts[0] || '').trim();
+          if (!label) return;
+          let pos;
+          if (parts.length > 1 && parts[1].trim() !== '') {
+            const p = Number(parts[1].trim());
+            pos = isFinite(p) ? p : max + 1;
+          } else {
+            pos = state.times.length > 0 || n > 0 ? max + 1 : 0;
+          }
+          max = Math.max(max, pos);
+          state.times.push({ id: uid('t'), label, pos });
+          n++;
+        });
+        if (!n) { toast('没有可添加的行'); return; }
+        sortTimes(); save(); renderAll(); applyView(); closeModal();
+        toast('已添加 ' + n + ' 个时间节点');
+      },
+    });
+}
+
+function openInsertModal(prevId) {
+  if (!state.times.length) { toast('先添加时间节点'); return; }
+  const sorted = state.times.slice().sort((a, b) => a.pos - b.pos || (a.label > b.label ? 1 : -1));
+  if (!prevId || !sorted.some((t) => t.id === prevId)) prevId = sorted[0].id;
+  const opts = sorted.map((t) => '<option value="' + esc(t.id) + '"' + (t.id === prevId ? ' selected' : '') + '>' + esc(t.label) + '（位置 ' + t.pos + '）</option>').join('');
+  showModal('在已有标注之间插入时间节点',
+    '<label class="lb">插在哪个时间后面</label><select id="fInsPrev" class="in">' + opts + '</select>' +
+    '<div class="tip" id="fInsInfo"></div>' +
+    '<label class="lb">新时间节点（每行一个：标签 | 位置；位置全部留空则自动均匀分布）</label>' +
+    '<textarea id="fInsLines" class="in" rows="5" placeholder="时间 x | 3&#10;时间 y | 3.5"></textarea>',
+    {
+      onOk: () => {
+        const sortedNow = state.times.slice().sort((a, b) => a.pos - b.pos || (a.label > b.label ? 1 : -1));
+        const prevIdNow = document.getElementById('fInsPrev').value;
+        const pi = sortedNow.findIndex((t) => t.id === prevIdNow);
+        if (pi < 0) { toast('找不到这个时间'); return; }
+        const prev = sortedNow[pi];
+        const next = sortedNow[pi + 1] || null;
+
+        const lines = document.getElementById('fInsLines').value.split('\n').map((s) => s.trim()).filter(Boolean);
+        const items = [];
+        let anyPos = false;
+        lines.forEach((line) => {
+          const parts = line.split('|');
+          const label = (parts[0] || '').trim();
+          if (!label) return;
+          const raw = parts.length > 1 ? parts[1].trim() : '';
+          if (raw !== '') anyPos = true;
+          items.push({ label, pos: raw !== '' ? Number(raw) : null });
+        });
+        if (!items.length) { toast('至少写一行'); return; }
+        if (anyPos && items.some((it) => it.pos === null || !isFinite(it.pos))) {
+          toast('位置要全部填数字，或全部留空（自动均匀分布）');
+          return;
+        }
+        if (anyPos && items.some((it) => it.pos <= prev.pos)) {
+          toast('新位置必须在 ' + prev.pos + ' 之后');
+          return;
+        }
+        if (next) {
+          if (anyPos && items.some((it) => it.pos >= next.pos)) {
+            toast('新位置必须在 ' + prev.pos + ' 和 ' + next.pos + ' 之间');
+            return;
+          }
+          if (!anyPos) {
+            const step = (next.pos - prev.pos) / (items.length + 1);
+            items.forEach((it, k) => { it.pos = prev.pos + step * (k + 1); });
+          }
+        } else if (!anyPos) {
+          items.forEach((it, k) => { it.pos = prev.pos + (k + 1); });
+        }
+        items.sort((a, b) => a.pos - b.pos);
+        for (let i = 1; i < items.length; i++) {
+          if (items[i].pos === items[i - 1].pos) { toast('两个新标注的位置不能相同'); return; }
+        }
+
+        const lastP = items[items.length - 1].pos;
+        const shift = lastP - prev.pos;
+        state.times.forEach((t) => { if (t.pos > prev.pos) t.pos += shift; });
+        items.forEach((it) => state.times.push({ id: uid('t'), label: it.label, pos: it.pos }));
+        sortTimes(); save(); renderAll(); applyView(); closeModal();
+        toast('已插入 ' + items.length + ' 个时间节点，后面的标注已整体后移、原间距不变');
+      },
+    });
+
+  const sel = document.getElementById('fInsPrev');
+  const info = document.getElementById('fInsInfo');
+  const upd = () => {
+    const arr = state.times.slice().sort((a, b) => a.pos - b.pos || (a.label > b.label ? 1 : -1));
+    const i = arr.findIndex((t) => t.id === sel.value);
+    const p = arr[i], n = arr[i + 1];
+    info.textContent = n
+      ? '插在 ' + p.label + '（位置 ' + p.pos + '）和 ' + n.label + '（位置 ' + n.pos + '）之间。插入后，后面的标注会整体后移，各自原来的间距保持不变。'
+      : '插在最后一个标注 ' + p.label + ' 之后。';
+  };
+  sel.addEventListener('change', upd);
+  upd();
+}
+
+const MODE_LABEL = { auto: '显示：自动', all: '显示：全部', major: '显示：主要' };
+
+function cycleMode() {
+  mode = mode === 'auto' ? 'all' : mode === 'all' ? 'major' : 'auto';
+  modeBtn.textContent = MODE_LABEL[mode];
+  updateLOD();
+}
+
+function openEventList() {
+  const rows = [];
+  state.events.forEach((e) => {
+    const t = state.times.find((x) => x.id === e.timeId);
+    if (!t) return;
+    const cs = e.chars.map((id) => state.chars.find((c) => c.id === id)).filter(Boolean);
+    if (!cs.length) return;
+    const names = cs.map((c) => c.name).join(' · ');
+    const ci = Math.min(...cs.map((c) => state.chars.indexOf(c)));
+    rows.push({ e, t, names, ci, ciText: names });
+  });
+  rows.sort((a, b) => a.t.pos - b.t.pos || a.ci - b.ci);
+
+  showModal('事件列表',
+    '<p class="tip">共 ' + rows.length + ' 条。点一条可以跳过去编辑。</p>' +
+    '<input class="in" id="fSearch" placeholder="搜索事件 / 人物 / 时间…">' +
+    '<div class="evlist" id="evList"></div>',
+    { noOk: true, cancelText: '关闭' });
+
+  const listEl = document.getElementById('evList');
+  const searchEl = document.getElementById('fSearch');
+  const build = () => {
+    const q = searchEl.value.trim().toLowerCase();
+    listEl.innerHTML = '';
+    rows.filter((r) => !q || (r.e.text + ' ' + r.names + ' ' + r.t.label + ' ' + ((r.e.chapters || []).join(' '))).toLowerCase().includes(q)).forEach((r) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'evrow';
+      b.innerHTML = '<span>' + esc(r.t.label) + (r.e.endTimeId ? ' [跨度]' : '') + ' · ' + esc(r.names) + '</span>' +
+        ((r.e.chapters && r.e.chapters.length) ? '<span class="em">章：' + esc(r.e.chapters.join('、')) + '</span>' : '') +
+        '<span class="em">' + esc(r.e.text || '（主要事件）') + '</span>';
+      b.addEventListener('click', () => {
+        closeModal();
+        centerOn(xOfChar(r.ci), yOfTime(r.t, M), Math.max(view.s, 0.8));
+        openEventEditor(r.e.id);
+      });
+      listEl.appendChild(b);
+    });
+    if (!listEl.children.length) listEl.innerHTML = '<div class="tip">没有匹配的事件。</div>';
+  };
+  searchEl.addEventListener('input', build);
+  build();
+}
+
+/* =========================================================
+   存取与导出
+   ========================================================= */
+function pruneLinks() {
+  if (!state || !Array.isArray(state.links)) { if (state) state.links = []; return; }
+  const ids = new Set((state.events || []).map((e) => e.id));
+  state.links = state.links.filter((l) => l && ids.has(l.from) && ids.has(l.to) && l.from !== l.to);
+}
+
+function save() {
+  pruneLinks();
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 忽略 */ }
+}
+
+function loadData() {
+  try {
+    if (typeof window !== 'undefined' && window.__TL_DATA__) return normalize(window.__TL_DATA__);
+  } catch (e) { /* 忽略 */ }
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return normalize(JSON.parse(raw));
+  } catch (e) { /* 忽略 */ }
+  return normalize(demoData());
+}
+
+function download(name, text, type) {
+  const blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+function exportJson() {
+  download('时间线数据-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(state, null, 2), 'application/json;charset=utf-8');
+  toast('已导出 JSON 数据');
+}
+
+function buildStandaloneHtml() {
+  const css = document.getElementById('app-style').textContent;
+  const js = document.getElementById('app-script').textContent;
+  const data = JSON.stringify(state).replace(/</g, '\\u003c');
+  const safeCss = css.replace(/<\/style/gi, '<\\/style');
+  const safeJs = js.replace(/<\/script/gi, '<\\/script');
+  return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">\n' +
+    '<title>时间线板</title>\n<style id="app-style">' + safeCss + '</style>\n</head>\n<body>\n' +
+    INITIAL_BODY + '\n<script>window.__TL_DATA__=' + data + ';<\/script>\n' +
+    '<script id="app-script">' + safeJs + '<\/script>\n</body>\n</html>\n';
+}
+
+function exportHtml() {
+  const html = buildStandaloneHtml();
+  download('时间线板.html', html, 'text/html;charset=utf-8');
+  toast('已导出带数据的网页（可存 U 盘 / 传 GitHub Pages）');
+}
+
+let toastTimer = null;
+function toast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+/* =========================================================
+   启动
+   ========================================================= */
+function boot() {
+  stage = document.getElementById('stage');
+  world = document.getElementById('world');
+  axes = document.getElementById('axes');
+  evs = document.getElementById('evs');
+  modal = document.getElementById('modal');
+  mTitle = document.getElementById('mTitle');
+  mBody = document.getElementById('mBody');
+  mOk = document.getElementById('mOk');
+  mDel = document.getElementById('mDel');
+  mCancel = document.getElementById('mCancel');
+  mClose = document.getElementById('mClose');
+  toastEl = document.getElementById('toast');
+  modeBtn = document.getElementById('modeBtn');
+  fileIn = document.getElementById('fileIn');
+
+  {
+    const clone = document.body.cloneNode(true);
+    clone.querySelectorAll('script').forEach((s) => s.remove());
+    INITIAL_BODY = clone.innerHTML;
+  }
+
+  state = loadData();
+  renderAll();
+  bootInteraction();
+  fitWidthTop();
+
+  /* 顶栏按钮 */
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'add-time') addTime();
+    else if (act === 'add-char') addChar();
+    else if (act === 'batch-time') openBatchTime();
+    else if (act === 'insert-time') openInsertModal();
+    else if (act === 'zoom-in') zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1.25);
+    else if (act === 'zoom-out') zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 0.8);
+    else if (act === 'fit') fitAll();
+    else if (act === 'mode') cycleMode();
+    else if (act === 'events') openEventList();
+    else if (act === 'export-json') exportJson();
+    else if (act === 'import-json') fileIn.click();
+    else if (act === 'export-html') exportHtml();
+    else if (act === 'clear') {
+      if (!confirm('清空全部人物、时间节点和事件？')) return;
+      state = { chars: [], times: [], events: [], links: [] };
+      save(); renderAll(); fitWidthTop();
+    }
+  });
+
+  /* 弹窗按钮 */
+  mOk.addEventListener('click', () => { if (modalCtx && modalCtx.onOk) modalCtx.onOk(); });
+  mDel.addEventListener('click', () => { if (modalCtx && modalCtx.onDel) modalCtx.onDel(); });
+  mCancel.addEventListener('click', closeModal);
+  mClose.addEventListener('click', closeModal);
+  modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+
+  /* 导入 JSON */
+  fileIn.addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        state = normalize(JSON.parse(String(r.result)));
+        save(); renderAll(); fitWidthTop();
+        toast('已导入数据');
+      } catch (err) {
+        toast('这个 JSON 解析不了');
+      }
+    };
+    r.readAsText(f, 'utf-8');
+  });
+}
+
+if (typeof document !== 'undefined' && document.getElementById('stage')) boot();
+</script>
+</body>
+</html>
