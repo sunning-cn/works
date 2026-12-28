@@ -29,6 +29,9 @@
   #axes{ position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
   #axes text{ pointer-events:auto; cursor:pointer; user-select:none; }
   #axes text:hover{ fill:var(--accent); }
+  .ro-badge{ font-size:11px; font-weight:600; color:#c7b07a; border:1px solid #4a4230; background:#1b1a14; border-radius:999px; padding:1px 8px; margin-left:2px; }
+  body.readonly #axes text{ pointer-events:none; }
+  body.readonly .ev{ pointer-events:none; }
   #evs{ position:absolute; left:0; top:0; }
 
   .ev{ position:absolute; width:0; height:0; }
@@ -227,6 +230,7 @@ let view = { x: 0, y: 0, s: 1 };
 let mode = 'auto';                              /* auto | all | major */
 let modalCtx = null;
 let suppressClick = false;
+let RO = false;                                   /* 导出网页只读模式 */
 
 const COL_W = 220;   /* 人物列间距（等距） */
 const X0 = 260;      /* 第一个人物的 x */
@@ -667,6 +671,7 @@ function bootInteraction() {
 
   stage.addEventListener('click', (e) => {
     if (suppressClick) return;
+    if (RO) return;
 
     const tEl = e.target.closest && e.target.closest('text[data-time]');
     if (tEl) { openTimeEditor(tEl.dataset.time); return; }
@@ -1066,7 +1071,7 @@ function openEventList() {
   rows.sort((a, b) => a.t.pos - b.t.pos || a.ci - b.ci);
 
   showModal('事件列表',
-    '<p class="tip">共 ' + rows.length + ' 条。点一条可以跳过去编辑。</p>' +
+    '<p class="tip">共 ' + rows.length + ' 条。' + (RO ? '点一条跳到对应位置。' : '点一条可以跳过去编辑。') + '</p>' +
     '<input class="in" id="fSearch" placeholder="搜索事件 / 人物 / 时间…">' +
     '<div class="evlist" id="evList"></div>',
     { noOk: true, cancelText: '关闭' });
@@ -1086,7 +1091,7 @@ function openEventList() {
       b.addEventListener('click', () => {
         closeModal();
         centerOn(xOfChar(r.ci), yOfTime(r.t, M), Math.max(view.s, 0.8));
-        openEventEditor(r.e.id);
+        if (!RO) openEventEditor(r.e.id);
       });
       listEl.appendChild(b);
     });
@@ -1152,8 +1157,8 @@ function buildStandaloneHtml() {
 
 function exportHtml() {
   const html = buildStandaloneHtml();
-  download('时间线板.html', html, 'text/html;charset=utf-8');
-  toast('已导出带数据的网页（可存 U 盘 / 传 GitHub Pages）');
+  download('timeline.html', html, 'text/html;charset=utf-8');
+  toast('已导出 timeline.html（含当前数据，可存 U 盘 / 传 GitHub Pages 覆盖）');
 }
 
 let toastTimer = null;
@@ -1194,6 +1199,20 @@ function boot() {
   renderAll();
   bootInteraction();
   fitWidthTop();
+
+  /* 导出网页（内嵌 window.__TL_DATA__）→ 只读浏览 */
+  RO = !!(typeof window !== 'undefined' && window.__TL_DATA__);
+  if (RO) {
+    document.body.classList.add('readonly');
+    ['add-time', 'add-char', 'batch-time', 'insert-time', 'export-json', 'import-json', 'export-html', 'clear'].forEach((act) => {
+      const b = document.querySelector('[data-act="' + act + '"]');
+      if (b) b.style.display = 'none';
+    });
+    const brand = document.querySelector('.brand');
+    if (brand) brand.insertAdjacentHTML('afterend', '<span class="ro-badge">只读</span>');
+    const hint = document.querySelector('.hint');
+    if (hint) hint.textContent = '只读浏览 · 滚轮 / 双指缩放 · 左键或中键（滚轮键）拖动平移';
+  }
 
   /* 顶栏按钮 */
   document.addEventListener('click', (e) => {

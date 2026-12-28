@@ -30,6 +30,10 @@
   #axes{ position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
   #axes text{ pointer-events:auto; cursor:pointer; user-select:none; }
   #axes text:hover{ fill:var(--accent); }
+  .ro-badge{ font-size:11px; font-weight:600; color:#c7b07a; border:1px solid #4a4230; background:#1b1a14; border-radius:999px; padding:1px 8px; margin-left:2px; }
+  body.readonly #axes text{ pointer-events:none; }
+  body.readonly .cell-add{ display:none; }
+  body.readonly .mod, body.readonly .ghead, body.readonly .elabel{ pointer-events:none; cursor:default; }
   #cells{ position:absolute; left:0; top:0; }
   #linklayer{ position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
   #labels{ position:absolute; left:0; top:0; }
@@ -145,7 +149,7 @@
 </div>
 
 
-<script>window.__VB_DATA__={"events":[{"id":"e1","name":"能源：戴森帆"},{"id":"e2","name":"综合：未来地球2.0"},{"id":"e3","name":"科学：探日工程"}],"views":[{"id":"vwy0w5l","name":"世界视角"},{"id":"v1","name":"中南海"},{"id":"v2","name":"白宫"},{"id":"v3","name":"克里姆林宫"},{"id":"v2m5o4p","name":"唐宁街"},{"id":"vgsscrd","name":"布鲁塞尔"}],"groups":[{"id":"gkahadg","eventId":"e1","viewId":"vwy0w5l","name":"新地心主义"},{"id":"gjedj1m","eventId":"e1","viewId":"vwy0w5l","name":"人类客体论"}],"modules":[{"id":"mfkoz33","eventId":"e1","viewId":"vwy0w5l","kind":"consensus","groupId":"","text":"最疯狂、最极致的恒星能源采集方案\n象征性的由各国自行决定投资","stance":"con"},{"id":"m41sird","eventId":"e2","viewId":"v2","kind":"consensus","groupId":"","text":"“超新能源”抢跑\n抛出国际话语权新标准：科技","stance":"pro"},{"id":"mngxd1j","eventId":"e2","viewId":"vwy0w5l","kind":"consensus","groupId":"","text":"延续2014年发起的“未来地球计划”\n现任主席：秦大河【中】","stance":"pro"},{"id":"mwdqekl","eventId":"e2","viewId":"v2","kind":"unstated","groupId":"","text":"目的：经济讹诈","stance":"con"}],"links":[]};</script>
+<script>window.__VB_DATA__={"events":[{"id":"e1","name":"能源：戴森帆"},{"id":"e2","name":"综合：未来地球2.0"},{"id":"e3","name":"科学：探日工程"}],"views":[{"id":"vwy0w5l","name":"世界视角"},{"id":"v1","name":"中南海"},{"id":"v2","name":"白宫"},{"id":"v3","name":"克里姆林宫"},{"id":"v2m5o4p","name":"唐宁街"},{"id":"vgsscrd","name":"布鲁塞尔"}],"groups":[{"id":"gkahadg","eventId":"e1","viewId":"vwy0w5l","name":"新地心主义"},{"id":"gjedj1m","eventId":"e1","viewId":"vwy0w5l","name":"人类客体论"}],"modules":[{"id":"mfkoz33","eventId":"e1","viewId":"vwy0w5l","kind":"consensus","groupId":"","text":"最疯狂、最极致的恒星能源采集方案\n象征性的由各国自行决定投资","stance":"con"},{"id":"m41sird","eventId":"e2","viewId":"v2","kind":"consensus","groupId":"","text":"抛出国际话语权新标准：科技","stance":"pro"},{"id":"mngxd1j","eventId":"e2","viewId":"vwy0w5l","kind":"consensus","groupId":"","text":"延续2014年发起的“未来地球计划”\n现任主席：秦大河【中】","stance":"pro"},{"id":"mfd2lod","eventId":"e1","viewId":"v1","kind":"consensus","groupId":"","text":"基于原有的科技发展方案，稳步推进","stance":"pro"},{"id":"mx22z49","eventId":"e1","viewId":"v1","kind":"unstated","groupId":"","text":"无法容忍落后于任何国家，即便有所顾忌地认为这有可能是类似上世纪“星球大战计划”的那种科技竞赛","stance":"pro"},{"id":"mjs0n4y","eventId":"e1","viewId":"v2","kind":"consensus","groupId":"","text":"“超新能源”抢跑","stance":"pro"},{"id":"myidgv3","eventId":"e1","viewId":"v2","kind":"unstated","groupId":"","text":"目的：经济讹诈","stance":"con"}],"links":[]};</script>
 <script id="app-script">
 /* =========================================================
    数据与工具
@@ -297,6 +301,7 @@ let worldW = 900, worldH = 600;
 let view = { x: 0, y: 0, s: 1 };
 let modalCtx = null;
 let suppressClick = false;
+let RO = false;                                   /* 导出网页只读模式 */
 
 const COL_W = 420;        /* 视角列宽（等距） */
 const AXIS_X = 200;       /* 事件轴 x；也等于第一列左边界 */
@@ -743,6 +748,7 @@ function bootInteraction() {
 
   stage.addEventListener('click', (e) => {
     if (suppressClick) return;
+    if (RO) return;
 
     const vEl = e.target.closest && e.target.closest('text[data-view]');
     if (vEl) { openViewEditor(vEl.dataset.view); return; }
@@ -1300,7 +1306,7 @@ function openModuleList() {
   rows.sort((a, b) => a.eo - b.eo || a.vo - b.vo || a.go - b.go || state.modules.indexOf(a.m) - state.modules.indexOf(b.m));
 
   showModal('模块列表',
-    '<p class="tip">共 ' + rows.length + ' 个模块，点一条跳过去编辑。</p>' +
+    '<p class="tip">共 ' + rows.length + ' 个模块，' + (RO ? '点一条跳到对应位置。' : '点一条跳过去编辑。') + '</p>' +
     '<input class="in" id="fSearch" placeholder="搜索正文 / 事件 / 视角…">' +
     '<div class="evlist" id="modList"></div>',
     { noOk: true, cancelText: '关闭' });
@@ -1320,7 +1326,7 @@ function openModuleList() {
         closeModal();
         const rect = LAYOUT && LAYOUT.rects.get(r.m.id);
         if (rect) centerOn(rect.x + rect.w / 2, rect.y + rect.h / 2, Math.max(view.s, 0.9));
-        openModuleEditor(r.m.id);
+        if (!RO) openModuleEditor(r.m.id);
       });
       listEl.appendChild(b);
     });
@@ -1386,8 +1392,8 @@ function buildStandaloneHtml() {
 }
 
 function exportHtml() {
-  download('视角板.html', buildStandaloneHtml(), 'text/html;charset=utf-8');
-  toast('已导出带数据的网页（可存 U 盘 / 传 GitHub Pages）');
+  download('viewboard.html', buildStandaloneHtml(), 'text/html;charset=utf-8');
+  toast('已导出 viewboard.html（含当前数据，可存 U 盘 / 传 GitHub Pages 覆盖）');
 }
 
 let toastTimer = null;
@@ -1429,6 +1435,20 @@ function boot() {
   renderAll();
   bootInteraction();
   fitWidthTop();
+
+  /* 导出网页（内嵌 window.__VB_DATA__）→ 只读浏览 */
+  RO = !!(typeof window !== 'undefined' && window.__VB_DATA__);
+  if (RO) {
+    document.body.classList.add('readonly');
+    ['add-event', 'insert-event', 'add-view', 'insert-view', 'export-json', 'import-json', 'export-html', 'clear'].forEach((act) => {
+      const b = document.querySelector('[data-act="' + act + '"]');
+      if (b) b.style.display = 'none';
+    });
+    const brand = document.querySelector('.brand');
+    if (brand) brand.insertAdjacentHTML('afterend', '<span class="ro-badge">只读</span>');
+    const hint = document.querySelector('.hint');
+    if (hint) hint.textContent = '只读浏览 · 滚轮 / 双指缩放 · 左键或中键（滚轮键）拖动平移';
+  }
 
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-act]');
